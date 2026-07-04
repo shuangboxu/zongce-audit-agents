@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily cleanup for OpenClaw Zongce user workspaces
+
+[Timer]
+OnCalendar=*-*-* 19:45:00 UTC
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

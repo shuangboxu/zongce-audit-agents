@@ -1,0 +1,6 @@
+interface:
+  display_name: "综测材料版本差异"
+  short_description: "比较两次综测提交，生成差异清单和增量审核目标"
+  default_prompt: "Use $zongce-submission-diff to compare a new 综合测评 submission with prior materials or audit records and produce incremental review targets."
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,6 @@
+interface:
+  display_name: "睿信B类赛事提取"
+  short_description: "按需刷新睿信书院B类综测赛事表缓存"
+  default_prompt: "Use $ruxin-b-events-extractor to refresh the cached 睿信书院B类综测赛事名单 from Tencent Docs."
+policy:
+  allow_implicit_invocation: false

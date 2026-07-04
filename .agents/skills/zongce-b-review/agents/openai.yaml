@@ -1,0 +1,6 @@
+interface:
+  display_name: "综测B类审核"
+  short_description: "核查B1/B2赛事名单、类别、级别、获奖和证明支持度"
+  default_prompt: "Use $zongce-b-review to review B1/B2 综合测评 entries against the cached event list and proof materials."
+policy:
+  allow_implicit_invocation: true

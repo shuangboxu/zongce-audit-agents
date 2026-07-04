@@ -1,0 +1,27 @@
+[Unit]
+Description=OpenClaw Gateway for Zongce QQ Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=openclaw-zongce
+Group=openclaw-zongce
+WorkingDirectory=/home/openclaw-zongce
+Environment=HOME=/home/openclaw-zongce
+Environment=OPENCLAW_CONFIG_PATH=/home/openclaw-zongce/.openclaw/openclaw.json
+Environment=OPENCLAW_STATE_DIR=/home/openclaw-zongce/.openclaw
+EnvironmentFile=/home/openclaw-zongce/.openclaw/gateway.env
+ExecStart=/usr/bin/openclaw gateway run --bind loopback --auth token --port 18889
+Restart=on-failure
+RestartSec=5
+MemoryMax=3G
+CPUQuota=100%
+UMask=0077
+NoNewPrivileges=false
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/openclaw-zongce /srv/openclaw-zongce/users /srv/openclaw-zongce/runtime /srv/openclaw-zongce-backups
+InaccessiblePaths=/srv/openclaw-us2 /home/openclaw /srv/openclaw-zongce/workspace /root
+
+[Install]
+WantedBy=multi-user.target

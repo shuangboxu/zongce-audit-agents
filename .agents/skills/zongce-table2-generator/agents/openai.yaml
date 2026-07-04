@@ -1,0 +1,6 @@
+interface:
+  display_name: "综测表2生成"
+  short_description: "从一个或多个表1批量生成符合模板的综测表2"
+  default_prompt: "Use $zongce-table2-generator to generate the 综合测评 Table 2 workbook from one or more Table 1 files."
+policy:
+  allow_implicit_invocation: true

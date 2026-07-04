@@ -1,0 +1,6 @@
+interface:
+  display_name: "综测规则刷新"
+  short_description: "从每学期填写说明PDF沉淀可复用综测审核规则"
+  default_prompt: "Use $zongce-rules-refresh to refresh the semester 综合测评 rules summary from the filling instruction PDFs."
+policy:
+  allow_implicit_invocation: true

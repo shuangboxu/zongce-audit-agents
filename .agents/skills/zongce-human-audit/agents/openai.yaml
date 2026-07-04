@@ -1,0 +1,6 @@
+interface:
+  display_name: "综测人工式审核"
+  short_description: "无OCR编排表格、赛事名单、证明材料视觉队列和风险分级"
+  default_prompt: "Use $zongce-human-audit to run a no-OCR 综合测评 audit workflow and produce Markdown plus CSV findings."
+policy:
+  allow_implicit_invocation: true

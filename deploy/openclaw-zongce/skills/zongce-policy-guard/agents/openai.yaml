@@ -1,0 +1,6 @@
+interface:
+  display_name: "综测策略守卫"
+  short_description: "拦截越界私聊消息并维护综测分发版的警告/禁言策略"
+  default_prompt: "Use $zongce-policy-guard before replying in the zongce distribution bot to enforce scope, slash-command limits, warnings, and temporary mutes."
+policy:
+  allow_implicit_invocation: true

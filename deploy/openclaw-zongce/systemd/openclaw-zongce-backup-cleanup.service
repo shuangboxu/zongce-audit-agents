@@ -1,0 +1,6 @@
+[Unit]
+Description=Cleanup manual OpenClaw Zongce backups older than 7 days
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/openclaw-zongce-backup-cleanup.sh

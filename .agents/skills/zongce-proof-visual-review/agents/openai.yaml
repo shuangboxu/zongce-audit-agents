@@ -1,0 +1,6 @@
+interface:
+  display_name: "综测证明视觉审核"
+  short_description: "无OCR查看图片/PDF渲染页，并合并视觉结论生成终版报告"
+  default_prompt: "Use $zongce-proof-visual-review to render visual queues, review proof images without OCR, and merge findings into a final 综合测评 report."
+policy:
+  allow_implicit_invocation: true

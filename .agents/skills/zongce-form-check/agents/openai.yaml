@@ -1,0 +1,6 @@
+interface:
+  display_name: "综测表格完整性检查"
+  short_description: "检查表1/表2基础信息、漏填、上限、合计和命名风险"
+  default_prompt: "Use $zongce-form-check to inspect 综合测评 Table 1/Table 2 completeness and deterministic table issues."
+policy:
+  allow_implicit_invocation: true

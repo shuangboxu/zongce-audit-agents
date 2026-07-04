@@ -1,0 +1,6 @@
+[Unit]
+Description=Cleanup OpenClaw Zongce user workspaces
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/openclaw-zongce-cleanup.sh

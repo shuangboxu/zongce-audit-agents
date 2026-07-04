@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+USER_ID="${1:?usage: bin-zongce-user-workspace <qq-openid-or-user-id>}"
+ROOT="/srv/openclaw-zongce/users"
+MEDIA_ROOT="/home/openclaw-zongce/.openclaw/media/qqbot/users"
+HASH="$(printf '%s' "$USER_ID" | sha256sum | awk '{print substr($1,1,32)}')"
+DIR="${ROOT}/${HASH}"
+MEDIA_DIR="${MEDIA_ROOT}/${HASH}"
+mkdir -p "${DIR}/downloads" "${DIR}/work" "${DIR}/output" "${DIR}/tmp"
+chmod 700 "${DIR}" "${DIR}/downloads" "${DIR}/work" "${DIR}/output" "${DIR}/tmp"
+cat <<JSON
+{
+  "user_hash": "${HASH}",
+  "user_dir": "${DIR}",
+  "downloads_dir": "${DIR}/downloads",
+  "work_dir": "${DIR}/work",
+  "output_dir": "${DIR}/output",
+  "tmp_dir": "${DIR}/tmp",
+  "sendable_output_dir": "${MEDIA_DIR}/output"
+}
+JSON

@@ -1,0 +1,6 @@
+interface:
+  display_name: "综测表2差异复核"
+  short_description: "从表1生成参考表2，并判断学生表2差异"
+  default_prompt: "Use $zongce-table2-diff to regenerate and compare 综合测评 Table 2."
+policy:
+  allow_implicit_invocation: true

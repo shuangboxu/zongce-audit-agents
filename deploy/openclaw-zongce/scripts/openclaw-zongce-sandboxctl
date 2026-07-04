@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 这个脚本由 root 通过 sudo 精确放行调用。
+# 它只负责准备“当前 QQ 用户”的隔离工作区，不提供通用提权能力。
+
+ROOT="/srv/openclaw-zongce"
+READONLY_ROOT="${ROOT}/readonly/project-root"
+RUNTIME_ROOT="${ROOT}/runtime/workspaces"
+USER_DATA_ROOT="${ROOT}/users"
+RUN_USER="openclaw-zongce"
+RUN_GROUP="openclaw-zongce"
+
+usage() {
+  cat <<'EOF' >&2
+usage:
+  openclaw-zongce-sandboxctl prepare --user-id <qq-openid-or-user-id>
+EOF
+  exit 64
+}
+
+ensure_dir() {
+  local target="$1"
+  install -d -m 700 -o "${RUN_USER}" -g "${RUN_GROUP}" "${target}"
+}
+
+target_is_mounted() {
+  local target="$1"
+  # 不能用 mountpoint -q 判断文件 bind mount。
+  # 对 TOOLS.md 这类文件目标，mountpoint 往往会误报“未挂载”，
+  # 进而导致重复 bind / remount，最终在 prepare 阶段报错。
+  findmnt -n --mountpoint "${target}" >/dev/null 2>&1
+}
+
+get_mount_source() {
+  local target="$1"
+  findmnt -n -o SOURCE --mountpoint "${target}" 2>/dev/null || true
+}
+
+mount_source_matches() {
+  local current_source="$1"
+  local expected_source="$2"
+  if [[ -z "${current_source}" ]]; then
+    return 1
+  fi
+  if [[ "${current_source}" == *"//deleted]" ]]; then
+    return 1
+  fi
+  if [[ "${current_source}" == "${expected_source}" ]]; then
+    return 0
+  fi
+  # findmnt 对 bind mount 往往会返回：
+  #   /dev/sda1[/real/source/path]
+  # 这里单独兼容这种格式，避免重复 prepare 时误判为“不同挂载源”。
+  if [[ "${current_source}" == *"[${expected_source}]" ]]; then
+    return 0
+  fi
+  return 1
+}
+
+safe_umount() {
+  local target="$1"
+  if umount "${target}" 2>/dev/null; then
+    return 0
+  fi
+  # 某些文件 bind mount 在上一轮已经被系统释放，findmnt 此时也会看不到目标。
+  # 这种场景不应该让 prepare 失败，直接视为已卸载即可。
+  if ! findmnt -n --mountpoint "${target}" >/dev/null 2>&1; then
+    return 0
+  fi
+  # 文件 bind mount 在源文件被替换后，偶尔会出现“not mounted or bad option”。
+  # 对这类陈旧挂载退回 lazy umount，确保后续能重挂到最新 inode。
+  umount -l "${target}" 2>/dev/null || true
+}
+
+ensure_mount_bind() {
+  local source="$1"
+  local target="$2"
+  if target_is_mounted "${target}"; then
+    local current_source
+    current_source="$(get_mount_source "${target}")"
+    if mount_source_matches "${current_source}" "${source}"; then
+      return 0
+    fi
+    safe_umount "${target}"
+  fi
+  if [[ -d "${source}" ]]; then
+    [[ -d "${target}" ]] || install -d -m 755 "${target}"
+  else
+    install -d -m 755 "$(dirname "${target}")"
+    if [[ ! -e "${target}" ]]; then
+      : > "${target}"
+    fi
+  fi
+  if ! target_is_mounted "${target}"; then
+    mount --bind "${source}" "${target}"
+  fi
+}
+
+ensure_mount_bind_ro() {
+  local source="$1"
+  local target="$2"
+  if target_is_mounted "${target}"; then
+    local current_source
+    current_source="$(get_mount_source "${target}")"
+    if mount_source_matches "${current_source}" "${source}"; then
+      return 0
+    fi
+    safe_umount "${target}"
+  fi
+  ensure_mount_bind "${source}" "${target}"
+  mount -o remount,bind,ro "${target}"
+}
+
+ensure_file_bind_ro() {
+  local source="$1"
+  local target="$2"
+  if target_is_mounted "${target}"; then
+    local current_source
+    current_source="$(get_mount_source "${target}")"
+    if mount_source_matches "${current_source}" "${source}"; then
+      return 0
+    fi
+    safe_umount "${target}"
+  fi
+  install -d -m 755 "$(dirname "${target}")"
+  if [[ ! -f "${target}" ]]; then
+    : > "${target}"
+  fi
+  if ! target_is_mounted "${target}"; then
+    mount --bind "${source}" "${target}"
+  fi
+  mount -o remount,bind,ro "${target}"
+}
+
+prepare_workspace() {
+  local user_id="$1"
+  if [[ -z "${user_id}" ]]; then
+    echo "missing user id" >&2
+    exit 64
+  fi
+
+  # 这里沿用现有 user_hash 规则，避免策略状态、用户目录和会话工作区口径漂移。
+  local user_hash
+  user_hash="$(printf '%s' "${user_id}" | sha256sum | awk '{print substr($1,1,32)}')"
+  local user_dir="${USER_DATA_ROOT}/${user_hash}"
+  local workspace_root="${RUNTIME_ROOT}/${user_hash}"
+  local workspace_dir="${workspace_root}/workspace"
+  local state_dir="${user_dir}/.openclaw"
+  local audit_output_dir="${user_dir}/audit-output"
+
+  ensure_dir "${user_dir}"
+  ensure_dir "${user_dir}/downloads"
+  ensure_dir "${user_dir}/work"
+  ensure_dir "${user_dir}/output"
+  ensure_dir "${user_dir}/tmp"
+  ensure_dir "${user_dir}/policy"
+  ensure_dir "${audit_output_dir}"
+  ensure_dir "${state_dir}"
+  ensure_dir "${workspace_root}"
+  ensure_dir "${workspace_dir}"
+
+  chown -R "${RUN_USER}:${RUN_GROUP}" "${user_dir}"
+  chown "${RUN_USER}:${RUN_GROUP}" "${workspace_root}" "${workspace_dir}"
+
+  # 工作区根下的 bootstrap 文件全部只读挂载，阻止模型直接改 skill/规则/提示文件。
+  for file_name in AGENTS.md IDENTITY.md TOOLS.md USER.md HEARTBEAT.md SOUL.md; do
+    ensure_file_bind_ro "${READONLY_ROOT}/${file_name}" "${workspace_dir}/${file_name}"
+  done
+
+  # OpenClaw 会在工作区读取 .openclaw/workspace-state.json；这里单独给每个用户一份可写状态目录。
+  ensure_mount_bind "${state_dir}" "${workspace_dir}/.openclaw"
+
+  # 下面这些目录是本次审核真正允许访问的边界。
+  ensure_mount_bind_ro "${READONLY_ROOT}/skills" "${workspace_dir}/skills"
+  ensure_mount_bind_ro "${READONLY_ROOT}/.agents" "${workspace_dir}/.agents"
+  ensure_mount_bind_ro "${READONLY_ROOT}/睿信书院B类综测赛事名单" "${workspace_dir}/睿信书院B类综测赛事名单"
+  ensure_mount_bind "${user_dir}/downloads" "${workspace_dir}/downloads"
+  ensure_mount_bind "${user_dir}/work" "${workspace_dir}/work"
+  ensure_mount_bind "${user_dir}/output" "${workspace_dir}/output"
+  ensure_mount_bind "${user_dir}/tmp" "${workspace_dir}/tmp"
+  ensure_mount_bind "${user_dir}/policy" "${workspace_dir}/policy"
+  ensure_mount_bind "${audit_output_dir}" "${workspace_dir}/audit-output"
+
+  cat <<EOF
+{
+  "user_id": "${user_id}",
+  "user_hash": "${user_hash}",
+  "workspace_dir": "${workspace_dir}",
+  "downloads_dir": "${workspace_dir}/downloads",
+  "work_dir": "${workspace_dir}/work",
+  "output_dir": "${workspace_dir}/output",
+  "tmp_dir": "${workspace_dir}/tmp",
+  "audit_output_dir": "${workspace_dir}/audit-output"
+}
+EOF
+}
+
+main() {
+  if [[ $# -lt 1 ]]; then
+    usage
+  fi
+  local action="$1"
+  shift
+  case "${action}" in
+    prepare)
+      local user_id=""
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --user-id)
+            [[ $# -ge 2 ]] || usage
+            user_id="$2"
+            shift 2
+            ;;
+          *)
+            usage
+            ;;
+        esac
+      done
+      prepare_workspace "${user_id}"
+      ;;
+    *)
+      usage
+      ;;
+  esac
+}
+
+main "$@"
