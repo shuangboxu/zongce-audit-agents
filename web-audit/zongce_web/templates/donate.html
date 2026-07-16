@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>打赏支持</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #f7fafc;
+      color: #1f2937;
+    }
+    .wrap {
+      max-width: 760px;
+      margin: 36px auto;
+      padding: 0 16px;
+      text-align: center;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+    h1 {
+      margin-top: 0;
+      margin-bottom: 12px;
+      font-size: 24px;
+    }
+    p {
+      margin: 8px 0 16px;
+      color: #4b5563;
+      line-height: 1.6;
+    }
+    img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 10px;
+      border: 1px solid #e5e7eb;
+    }
+    .tip {
+      margin: 18px auto;
+      font-size: 14px;
+      color: #7c2d12;
+      background: #fff7ed;
+      border: 1px solid #fed7aa;
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .back {
+      display: inline-block;
+      margin-top: 8px;
+      text-decoration: none;
+      color: #fff;
+      background: #2563eb;
+      border-radius: 8px;
+      padding: 10px 16px;
+    }
+    .back:hover {
+      background: #1d4ed8;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>感谢支持</h1>
+      <p>如果这个网站帮你节约了时间，欢迎打赏 0.01-2 元支持一下开发者～</p>
+
+      {% if image_exists %}
+      <img src="{{ url_for('static', filename='donate.jpg') }}" alt="打赏二维码">
+      {% else %}
+      <div class="tip">
+        未找到 donate.jpg。请把图片放到 <code>zongce_web/static/donate.jpg</code> 后刷新此页面。
+      </div>
+      {% endif %}
+
+      <a class="back" href="/">返回首页</a>
+    </div>
+  </div>
+</body>
+</html>

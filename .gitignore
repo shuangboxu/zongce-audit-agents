@@ -1,37 +1,35 @@
-# Python caches
+# Python
 __pycache__/
 *.py[cod]
-*.pyo
-
-# Virtual environments
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
 .venv/
 venv/
 env/
 
-# Test and type-check caches
-.pytest_cache/
-.mypy_cache/
+# Local data and generated output
+ai-audit/audit-output/
+ai-audit/output/
+ai-audit/downloads/
+ai-audit/work/
+ai-audit/tmp/
+ai-audit/state/
+ai-audit/media/
+ai-audit/references-temp/
+web-audit/output/
+web-audit/raw/
+web-audit/runtime/
+web-audit/测试数据/
+web-audit/测试数据 - 全损数据/
 
-# Local runtime outputs
-audit-output/
-output/
-downloads/
-work/
-tmp/
-state/
-media/
+# Local deployment secrets
+web-audit/deploy/.env
+ai-audit/deploy/openclaw-zongce/policy/admins.json
 
-# Optional local reference materials and ad-hoc samples
-references-temp/
-
-# Deployment runtime state
-deploy/openclaw-zongce/policy/admins.json
-
-# Temporary editor and OS files
+# Temporary files
 .DS_Store
 Thumbs.db
 *.log
 ~$*.xlsx
-
-# Should never be committed from local debugging
 *.bak-*
