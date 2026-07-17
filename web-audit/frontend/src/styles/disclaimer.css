@@ -1,0 +1,9 @@
+.dialog-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px; background: rgb(23 32 51 / 52%); }
+.disclaimer-dialog { width: min(680px, 100%); max-height: min(760px, calc(100vh - 48px)); overflow: auto; padding: 28px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); animation: enter 160ms ease-out; }
+.disclaimer-dialog h2 { margin: 4px 0 16px; font-size: 24px; }
+.disclaimer-copy { max-height: 360px; overflow-y: auto; padding-right: 12px; color: var(--text); }
+.disclaimer-copy p { margin: 0 0 16px; }
+.consent { display: flex; gap: 10px; align-items: flex-start; margin: 20px 0; font-weight: 700; }
+.consent input { width: 20px; height: 20px; margin-top: 3px; accent-color: var(--action); }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 12px; }
+@media (max-width: 640px) { .dialog-backdrop { padding: 12px; } .disclaimer-dialog { padding: 20px; } .disclaimer-copy { max-height: 45vh; } .dialog-actions { flex-direction: column-reverse; } .dialog-actions button { width: 100%; } }
