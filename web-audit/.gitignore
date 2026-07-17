@@ -5,3 +5,12 @@ __pycache__/
 .venv/
 venv/
 output/
+raw/
+runtime/
+测试数据/
+测试数据 - 全损数据/
+.env
+.env.*
+!.env.example
+frontend/node_modules/
+frontend/dist/

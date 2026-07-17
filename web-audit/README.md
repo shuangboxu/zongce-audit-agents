@@ -1,78 +1,52 @@
-# 综测审核程序（Python）
+# web-audit
 
-本项目用于自动审核“表1（综合测评表）”与“表2（个人及班级综测汇总表）”之间的数据一致性，重点检查：
+`web-audit` 是综合测评表格工具。当前实现能够解析表 1、检查完整性、生成个人表 2、合并表 2 文件；目标产品是面向学生、班长和辅导员的任务导向校园自助平台。
 
-- 漏填：基础信息、明细必填字段、分数字段未填写
-- 不对应：两表基础信息不一致、分项总分不一致、明细项目不一致
-- 缺失记录：某学生只在表1或只在表2出现
+Vue 前端和 Flask v1 API 已实现。工作簿核心保留为独立 Python 包，浏览器只调用版本化 API。
 
-项目已做成可复用工具，不依赖你当前 `raw` 目录的示例文件名，换数据也可使用。
+## 当前本地运行
 
-## 1. 安装
+需要 Python 3.10+。
 
-```bash
-pip install -r requirements.txt
+```powershell
+pip install ".[test]"
+cd frontend
+npm install
+npm run dev
 ```
 
-或：
+另开终端启动 API：`web-audit`。Vite 会把 `/api` 请求代理到 `http://127.0.0.1:8000`。生产部署见 [docs/deployment/linux.md](docs/deployment/linux.md)。
 
-```bash
-pip install -e .
-```
+## 目标用户流程
 
-## 2. 使用
+- **学生**：上传一份表 1，查看完整性警告后下载个人表 2。
+- **班长**：上传本班同学的表 2，选择排序后下载班级汇总。
+- **辅导员**：上传各班汇总表 2，下载多班级汇总。
 
-```bash
-python -m zongce_audit.cli --table1 raw --table2 "raw/你的表2文件.xlsx"
-```
+三种页面是任务导航，不代表登录或授权。
 
-也可以：
+## 工程文档
 
-```bash
-python main.py --table1 raw --table2 "raw/你的表2文件.xlsx"
-```
+| 文档 | 用途 |
+| --- | --- |
+| [AGENTS.md](AGENTS.md) | agents 的规则、命名规范、界面约束与必读顺序 |
+| [ROADMAP.md](ROADMAP.md) | 分阶段目标与明确排除的范围 |
+| [TASKS.md](TASKS.md) | 实施待办与命名迁移清单 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 当前/目标边界与依赖方向 |
+| [DATABASE.md](DATABASE.md) | 无状态存储、日志、隐私与留存策略 |
+| [API.md](API.md) | 建议的 v1 JSON/上传/下载契约 |
+| [CHANGELOG.md](CHANGELOG.md) | 已记录的项目变更 |
+| [docs/frontend-design-spec.md](docs/frontend-design-spec.md) | 计划界面的视觉、交互、无障碍与动效规则 |
+| [docs/migration-inventory.md](docs/migration-inventory.md) | 旧入口盘点和迁移决策 |
 
-参数说明：
+## 前端设计参考
 
-- `--table1`：表1文件路径，或包含多个表1文件的目录
-- `--table2`：表2文件路径
-- `--config`：可选，JSON配置文件（默认规则见 `configs/default_config.json`）
-- `--table1-sheet`：可选，覆盖表1的sheet名
-- `--table2-sheet`：可选，覆盖表2的sheet名
-- `--output`：可选，输出目录（默认 `output/audit_时间戳`）
-- `--fail-on-error`：可选，若有 error 问题则返回非0退出码
+涉及界面的 agents 必须遵循[项目级前端设计规范](docs/frontend-design-spec.md)，并使用本地 [Ant Design 设计规范快照](docs/reference/ant-design-spec/SOURCE.md)作为补充原则。快照来自上游 `ant-design/ant-design`，仅用于离线查阅与溯源，不会打包进应用，也不是组件依赖。产品视觉方向是克制、清晰的校园任务工作区，而不是通用卡片仪表盘。
 
-安装后也可直接使用命令：
+## 数据安全
 
-```bash
-zongce-audit --table1 raw --table2 "raw/你的表2文件.xlsx"
-```
+工作簿通常含有学生信息。不得将源表、生成文件、运行日志或真实环境变量提交到 Git；测试使用脱敏夹具。目标服务只在请求临时存储中处理上传，默认不得记录工作簿内容或学生身份。
 
-## 3. 输出
+## 验证
 
-每次运行会生成：
-
-- `issues.csv`：完整问题清单（可直接筛选）
-- `summary.md`：统计摘要（总数、分类型计数、前50条问题预览）
-
-## 4. 审核规则（默认）
-
-- 以学号为主键匹配学生；学号缺失时回退到 `姓名 + 班级`
-- 检查基础信息字段：统计学期、姓名、学号、年级、班级、专业
-- 检查分数字段：`B1/B2/B/C1/C2/C3/C4/C` 总分
-- 检查明细字段：B1、B2、C1、C2、C3、C4 的活动名称集合是否一致
-- 检查漏填：明细中主项已填但必填列为空、表2分数>0但明细为空等
-
-## 5. 适配新模板
-
-若学校后续调整模板，可复制 `configs/default_config.json` 并修改：
-
-- 表1中各模块定位关键字（`table1.markers`）
-- 表1/表2sheet名（`table1.sheet_name`, `table2.sheet_name`）
-- 需比对的字段列表（`comparison`）
-
-然后运行：
-
-```bash
-python -m zongce_audit.cli --table1 <表1路径> --table2 <表2路径> --config <你的配置.json>
-```
+后端运行 `pytest -q`；前端运行 `npm run build && npm test`。两者都使用脱敏测试夹具。

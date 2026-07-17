@@ -2,24 +2,39 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from openpyxl import load_workbook
+
+from .factories import build_table1, build_table2_template
+from zongce_fill_table2.table1_completeness import check_table1_completeness
 from zongce_fill_table2.table1_reader import parse_table1_source
 from zongce_fill_table2.template_writer import fill_template_with_records
 
 
-def test_fill_table2_smoke() -> None:
-    raw = Path("raw")
-    if not raw.exists():
-        return
+def test_table1_can_fill_deidentified_table2_template(tmp_path: Path) -> None:
+    """回归解析、完整性检查与模板写入，测试不读取本地学生材料。"""
+    table1 = build_table1(tmp_path / "valid-table1.xlsx")
+    template = build_table2_template(tmp_path / "table2-template.xlsx")
+    output = tmp_path / "generated-table2.xlsx"
 
-    template_candidates = sorted(raw.glob("*表2*.xlsx"))
-    if not template_candidates:
-        return
+    assert check_table1_completeness(table1) == []
 
-    records, _logs = parse_table1_source(raw)
-    if not records:
-        return
+    records, logs = parse_table1_source(table1)
+    assert logs == []
+    assert len(records) == 1
+    assert records[0].name == "测试甲"
+    assert records[0].b1_detail == "1、测试赛事，2025年9月，校级，已完成，证明.pdf，2分"
+    assert records[0].b_total == 2
+    assert records[0].c_total == 0
 
-    out = Path("output/test_fill_table2_smoke.xlsx")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    fill_template_with_records(template_path=template_candidates[0], output_path=out, records=records)
-    assert out.exists()
+    fill_template_with_records(template_path=template, output_path=output, records=records)
+
+    workbook = load_workbook(output, data_only=True)
+    worksheet = workbook["Sheet1"]
+    assert worksheet.cell(5, 1).value == 1
+    assert worksheet.cell(5, 3).value == "测试甲"
+    assert worksheet.cell(5, 4).value == "900000001"
+    assert worksheet.cell(5, 9).value == "1、测试赛事，2025年9月，校级，已完成，证明.pdf，2分"
+    assert worksheet.cell(5, 10).value == 2
+    assert worksheet.cell(5, 13).value == 2
+    assert worksheet.cell(5, 24).value == 0
+    assert workbook["Sheet3"].cell(2, 4).value == "2025-2026-1"
