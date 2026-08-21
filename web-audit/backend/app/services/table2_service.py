@@ -10,13 +10,15 @@ from werkzeug.datastructures import FileStorage
 from zongce_fill_table2.table1_completeness import check_table1_source
 from zongce_fill_table2.table1_reader import parse_table1_source
 from zongce_fill_table2.table2_merger import SORT_OPTIONS, merge_table2_files
-from zongce_fill_table2.template_writer import fill_template_with_records
+from zongce_fill_table2.template_writer import fill_template_with_records, find_default_template
 
 from ..core.errors import ApiError
+from .student_output_naming import student_output_names
 from .upload_validation import save_and_validate_upload
 
 
 logger = logging.getLogger(__name__)
+LOCAL_TEMPLATE_DIR = Path(__file__).resolve().parents[3] / "raw"
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,7 @@ class WorkbookResult:
     payload: bytes
     record_count: int
     warning_count: int = 0
+    download_name: str | None = None
 
 
 def _warning_messages(issues_by_file: dict[str, list[str]]) -> list[str]:
@@ -33,9 +36,9 @@ def _warning_messages(issues_by_file: dict[str, list[str]]) -> list[str]:
 
 def _configured_template(config: dict) -> Path:
     configured = config.get("TABLE2_TEMPLATE_PATH")
-    if not configured:
+    path = Path(str(configured)) if configured else find_default_template(LOCAL_TEMPLATE_DIR)
+    if path is None:
         raise ApiError(422, "INVALID_WORKBOOK", "服务器未配置默认表2模板。", {"field": "template_file"})
-    path = Path(str(configured))
     if not path.is_file():
         raise ApiError(500, "INTERNAL_ERROR", "服务器默认模板不可用。")
     return path
@@ -66,7 +69,12 @@ def generate_table2(*, table1_file: FileStorage, template_file: FileStorage | No
         fill_template_with_records(template_path=template_path, output_path=output, records=records)
         payload = output.read_bytes()
         logger.info("table2_generated request_id=%s record_count=%d warning_count=%d", request_id, len(records), len(warnings))
-        return WorkbookResult(payload=payload, record_count=len(records), warning_count=len(warnings))
+        return WorkbookResult(
+            payload=payload,
+            record_count=len(records),
+            warning_count=len(warnings),
+            download_name=student_output_names(records[0]).table2,
+        )
 
 
 def merge_table2(*, table2_files: list[FileStorage], sort_by: str, config: dict, request_id: str) -> WorkbookResult:

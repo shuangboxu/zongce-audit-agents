@@ -1,5 +1,5 @@
 {
-  "source_url": "https://docs.qq.com/sheet/DTU1ZVXpsTXZZSW9v?tab=000002",
+  "source_url": "https://docs.qq.com/sheet/DTU1ZVXpsTXZZSW9v?tab=000003&login_t=1787209951996",
   "title": "睿信书院B类综测赛事名单",
   "sheets": [
     {
@@ -1146,9 +1146,21 @@
           "DataCon2025大数据安全分析竞赛",
           "计算机学院",
           "按证明加分"
+        ],
+        [
+          "26",
+          "芯火计划-校级集成电路设计大赛",
+          "睿信书院",
+          "校级"
+        ],
+        [
+          "27",
+          "2026数字中国创新大赛数字安全赛道网络和数据安全产业赛",
+          "双创中心",
+          "按证明加分"
         ]
       ],
-      "row_count": 26,
+      "row_count": 28,
       "column_count": 4
     },
     {

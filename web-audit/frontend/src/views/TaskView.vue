@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { download, RequestError, submitTable2 } from '../api/table2-api'
-import type { Role } from '../types/api'
+import { computed, ref, watch } from 'vue'
+import { createRepairSession, download, finalizeRepairSession, RequestError, submitTable2 } from '../api/table2-api'
+import EventWorkflow from '../components/EventWorkflow.vue'
+import RepairWorkspace from '../components/RepairWorkspace.vue'
+import type { RepairSession, Role } from '../types/api'
 
 const props = defineProps<{ role: Role }>()
 const files = ref<File[]>([])
@@ -12,10 +14,14 @@ const warning = ref<string[]>([])
 const error = ref('')
 const requestId = ref('')
 const success = ref('')
+const repairSession = ref<RepairSession | null>(null)
 const showDisclaimer = ref(false)
 const disclaimerRead = ref(false)
-const title = computed(() => props.role === 'student' ? '生成个人表 2' : props.role === 'leader' ? '合并班级表 2' : '合并多班级表 2')
-const hint = computed(() => props.role === 'student' ? '上传一份已填写的表 1，检查提示后下载个人表 2。' : props.role === 'leader' ? '上传本班同学的表 2，按需要排序后下载班级汇总。' : '上传各班汇总后的表 2，生成供辅导员使用的多班级汇总。')
+const dragDepth = ref(0)
+const dropActive = ref(false)
+const title = computed(() => props.role === 'student' ? '表 1 → 表 2' : props.role === 'leader' ? '合并班级表 2' : '合并多班级表 2')
+const hint = computed(() => props.role === 'student' ? '' : props.role === 'leader' ? '上传本班同学的表 2，按需要排序后下载班级汇总。' : '上传各班汇总后的表 2，生成供辅导员使用的多班级汇总。')
+const activeStudentWorkflow = computed(() => props.role === 'student' && Boolean(repairSession.value) && !repairSession.value?.downloads)
 const inputLabel = computed(() => props.role === 'student' ? '选择表 1 文件' : '选择表 2 文件')
 const disclaimerTitle = computed(() => props.role === 'student' ? '学生版免责声明' : props.role === 'leader' ? '班长版免责声明' : '辅导员版免责声明')
 const disclaimer = computed(() => {
@@ -24,11 +30,30 @@ const disclaimer = computed(() => {
   return ['本工具不是学校正式综测系统，不具备身份认证、跨班级真实性校验、重复学生识别、材料真伪鉴定或自动追责能力。页面中的“辅导员”入口只是功能导航，不代表任何审核权限。', '使用者必须自行确认数据来源、班级范围、规则版本、学生身份、重复记录、异常分数和最终汇总文件。不得仅依据工具生成结果作出综测、评奖评优、奖助学金、保研推荐或处分等正式决定。', '若因规则理解偏差、数据遗漏、重复合并、错误传播、未人工复核或误用非官方工具，造成学生权益受损、名单错误、投诉、申诉、舆情、领导追问、深夜电话不断，或影响评优、奖学金、保研、毕业审核等事项，应由实际使用者及其所属审核流程自行处理。本工具开发者不承担最终审核和行政决定责任；一切以学校正式制度、当期通知及人工审核结论为准。']
 })
 
-function setFiles(event: Event) { files.value = Array.from((event.target as HTMLInputElement).files ?? []) }
+function selectFiles(incoming: File[]) {
+  clearFeedback()
+  const supported = incoming.filter(file => /\.(xlsx|xlsm|xls)$/i.test(file.name))
+  if (!supported.length && incoming.length) {
+    error.value = '仅支持 .xlsx、.xlsm、.xls 文件。'
+    return
+  }
+  files.value = props.role === 'student' ? supported.slice(0, 1) : supported
+}
+function setFiles(event: Event) { selectFiles(Array.from((event.target as HTMLInputElement).files ?? [])) }
+function dragEnter() { dragDepth.value += 1; dropActive.value = true }
+function dragLeave() { dragDepth.value = Math.max(0, dragDepth.value - 1); dropActive.value = dragDepth.value > 0 }
+function dropFiles(event: DragEvent) {
+  dragDepth.value = 0
+  dropActive.value = false
+  selectFiles(Array.from(event.dataTransfer?.files ?? []))
+}
 function setTemplate(event: Event) { template.value = (event.target as HTMLInputElement).files?.[0] ?? null }
 function remove(index: number) { files.value.splice(index, 1) }
 function consentKey() { return `web-audit:disclaimer:${props.role}:v1` }
 function clearFeedback() { warning.value = []; error.value = ''; requestId.value = ''; success.value = '' }
+function cancelRepair() { repairSession.value = null; clearFeedback() }
+function updateRepair(session: RepairSession) { repairSession.value = session }
+function finishRepair(session: RepairSession) { repairSession.value = session; success.value = '修复后的表 1 和表 2 已生成，请分别下载或下载 ZIP。' }
 function requestSubmit() {
   if (!files.value.length) { error.value = `请先${inputLabel.value}。`; return }
   if (localStorage.getItem(consentKey()) !== 'accepted') { disclaimerRead.value = false; showDisclaimer.value = true; return }
@@ -48,6 +73,13 @@ async function submitRequest(acceptWarnings = false) {
     data.append('sort_by', sortBy.value)
   }
   try {
+    if (props.role === 'student' && files.value[0].name.toLowerCase().endsWith('.xlsx')) {
+      const session = await createRepairSession(data)
+      repairSession.value = session.status === 'ready_to_finalize'
+        ? await finalizeRepairSession(session.session_id)
+        : session
+      return
+    }
     const result = await submitTable2(props.role, data)
     download(result)
     success.value = props.role === 'student' ? '已生成个人表 2，下载已开始。' : `已合并 ${result.records} 条记录，下载已开始。`
@@ -61,14 +93,60 @@ async function submitRequest(acceptWarnings = false) {
     } else error.value = '网络连接失败，请稍后重试。'
   } finally { loading.value = false }
 }
+
+watch(() => props.role, () => { repairSession.value = null; files.value = []; template.value = null; clearFeedback() })
 </script>
 
 <template>
-  <section class="workspace" :key="role">
-    <p class="eyebrow">{{ role === 'student' ? '学生任务' : role === 'leader' ? '班长任务' : '辅导员任务' }}</p>
-    <h1>{{ title }}</h1><p class="intro">{{ hint }}</p>
-    <div class="task-area">
-      <label class="file-drop"><strong>{{ inputLabel }}</strong><span>支持 .xlsx、.xlsm、.xls；单个文件不超过 30 MB</span><input type="file" accept=".xlsx,.xlsm,.xls" :multiple="role !== 'student'" @change="setFiles" /></label>
+  <section class="workspace" :class="{ 'workflow-active': activeStudentWorkflow }" :key="role">
+    <template v-if="!activeStudentWorkflow">
+      <p class="eyebrow">{{ role === 'student' ? '学生任务' : role === 'leader' ? '班长任务' : '辅导员任务' }}</p>
+      <h1>{{ title }}</h1><p v-if="hint" class="intro">{{ hint }}</p>
+    </template>
+    <RepairWorkspace
+      v-if="role === 'student' && repairSession?.status === 'repair_fields'"
+      :session="repairSession"
+      @update="updateRepair"
+      @finalized="finishRepair"
+      @cancel="cancelRepair"
+    />
+    <EventWorkflow
+      v-else-if="role === 'student' && repairSession && !repairSession.downloads"
+      :session="repairSession"
+      @update="updateRepair"
+      @finalized="finishRepair"
+      @cancel="cancelRepair"
+    />
+    <section v-else-if="role === 'student' && repairSession?.downloads" class="repair-result" aria-live="polite">
+      <p class="eyebrow">生成完成</p>
+      <template v-if="!repairSession.workbook_changed">
+        <h2>表 2 已生成</h2>
+        <div class="result-downloads"><a :href="repairSession.downloads.table2" download>下载表 2</a></div>
+      </template>
+      <template v-else>
+        <h2>下载修复后的文件</h2>
+        <p>{{ success }}</p>
+        <div class="result-downloads">
+          <a :href="repairSession.downloads.table1" download>下载修复后的表 1</a>
+          <a :href="repairSession.downloads.table2" download>下载最终表 2</a>
+          <a class="secondary-download" :href="repairSession.downloads.all" download>下载全部 ZIP</a>
+        </div>
+        <button class="secondary restart-button" type="button" @click="cancelRepair">处理另一份表 1</button>
+      </template>
+    </section>
+    <div v-else class="task-area">
+      <label
+        class="file-drop"
+        :class="{ 'drop-active': dropActive }"
+        @dragenter.prevent="dragEnter"
+        @dragover.prevent
+        @dragleave.prevent="dragLeave"
+        @drop.prevent.stop="dropFiles"
+      >
+        <strong>{{ inputLabel }}</strong>
+        <span>{{ role === 'student' ? '.xlsx 支持在线修复；.xlsm、.xls 仍可直接生成；单个文件不超过 30 MB' : '支持 .xlsx、.xlsm、.xls；单个文件不超过 30 MB' }}</span>
+        <input type="file" accept=".xlsx,.xlsm,.xls" :multiple="role !== 'student'" @change="setFiles" />
+      </label>
       <ul v-if="files.length" class="file-list" aria-label="已选文件"><li v-for="(file, index) in files" :key="file.name + file.size"><span>{{ file.name }} <small>{{ Math.ceil(file.size / 1024) }} KB</small></span><button class="text-button" type="button" @click="remove(index)">移除</button></li></ul>
       <details v-if="role === 'student'"><summary>使用自定义表 2 模板（可选）</summary><input type="file" accept=".xlsx,.xlsm,.xls" @change="setTemplate" /></details>
       <label v-else class="sort-field">排序方式<select v-model="sortBy"><option value="keep">保持上传顺序</option><option value="name_pinyin">按姓名拼音</option><option value="student_id">按学号</option><option value="class_name">按班级</option><option value="major">按专业</option><option value="b_total">按 B 项总分</option><option value="c_total">按 C 项总分</option></select></label>

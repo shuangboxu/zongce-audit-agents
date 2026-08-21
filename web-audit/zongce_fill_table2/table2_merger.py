@@ -12,6 +12,8 @@ from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.styles import Color
 from openpyxl.worksheet.worksheet import Worksheet
 
+from .workbook_view import reset_workbook_view
+
 SORT_OPTIONS = {
     "keep": "按上传顺序",
     "name_pinyin": "姓名首字母拼音",
@@ -424,8 +426,9 @@ def merge_table2_files(
     base_header_row = _header_row(base_ws)
     base_headers = _combined_headers(base_ws, base_header_row)
     base_serial_col = _find_col(base_headers, ["序号"]) or 1
-    # Keep row 4 sample line; merged valid rows start from row 5.
-    base_data_start = base_header_row + 2
+    # Replace the template sample row so merged workbooks also start with
+    # actual data immediately below the header.
+    base_data_start = base_header_row + 1
     style_row = base_data_start
 
     merged_rows: list[RowRecord] = []
@@ -449,6 +452,11 @@ def merge_table2_files(
     _sort_rows(merged_rows, base_headers, sort_by)
 
     _clear_data_rows(base_ws, base_data_start)
+    c_total_col = _find_col(base_headers, ["C项总分"])
+    c_part_cols = [
+        _find_col(base_headers, [f"C{index}总分"])
+        for index in range(1, 5)
+    ]
     for idx, record in enumerate(merged_rows, start=1):
         target_row = base_data_start + idx - 1
         _ensure_row(base_ws, target_row, style_row, base_ws.max_column)
@@ -456,12 +464,20 @@ def merge_table2_files(
             base_ws.cell(target_row, c).value = v
         _copy_row_style(record.worksheet, record.row, base_ws, target_row, base_ws.max_column)
         base_ws.cell(target_row, base_serial_col).value = idx
+    if c_total_col is not None and all(col is not None for col in c_part_cols):
+        for target_row in range(base_data_start, base_ws.max_row + 1):
+            c_total_parts = [base_ws.cell(target_row, col).coordinate for col in c_part_cols if col is not None]
+            base_ws.cell(target_row, c_total_col).value = f"=SUM({','.join(c_total_parts)})"
 
     output_path = Path(output_file)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if hasattr(base_wb, "_external_links"):
         base_wb._external_links = []
+    base_wb.calculation.calcMode = "auto"
+    base_wb.calculation.fullCalcOnLoad = True
+    base_wb.calculation.forceFullCalc = True
     base_wb.defined_names.clear()
+    reset_workbook_view(base_wb, sheet_name, base_data_start)
     base_wb.save(output_path)
     _cleanup_saved_workbook(output_path)
     return output_path, len(merged_rows)

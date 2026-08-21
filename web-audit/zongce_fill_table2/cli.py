@@ -5,22 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .table1_reader import parse_table1_source
-from .template_writer import fill_template_with_records
-
-
-def _auto_detect_template() -> Path | None:
-    raw = Path("raw")
-    if not raw.exists():
-        return None
-    candidates = sorted(raw.glob("*.xlsx"))
-    for p in candidates:
-        name = p.name
-        if "表2" in name and "张三" in name:
-            return p
-    for p in candidates:
-        if "表2" in p.name:
-            return p
-    return None
+from .template_writer import fill_template_with_records, find_default_template
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -46,7 +31,7 @@ def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
 
-    template = Path(args.template) if args.template else _auto_detect_template()
+    template = Path(args.template) if args.template else find_default_template()
     if template is None:
         raise FileNotFoundError("未找到表2模板，请通过 --template 明确传入。")
 

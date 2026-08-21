@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from openpyxl import Workbook, load_workbook
+from openpyxl.worksheet.views import Selection
 
 from zongce_fill_table2.table2_merger import merge_table2_files
 
@@ -21,6 +22,9 @@ def _build_table2(path: Path, rows: list[dict]) -> None:
     ws.cell(4, 1).value = "示例"
     ws.cell(4, 3).value = "示例姓名"
     ws.cell(4, 4).value = "0000000000"
+    ws.freeze_panes = "A4"
+    ws.sheet_view.pane.topLeftCell = "A29"
+    ws.sheet_view.selection = [Selection(pane="bottomLeft", activeCell="H30", sqref="H30")]
 
     for r, item in enumerate(rows, start=5):
         ws.cell(r, 1).value = item["serial"]
@@ -41,7 +45,7 @@ def _read_names_and_serials(path: Path, row_count: int) -> tuple[list[str], list
     ws = wb["Sheet1"]
     names: list[str] = []
     serials: list[int] = []
-    for r in range(5, 5 + row_count):
+    for r in range(4, 4 + row_count):
         names.append(str(ws.cell(r, 3).value))
         serials.append(int(ws.cell(r, 1).value))
     return names, serials
@@ -65,6 +69,11 @@ def test_single_file_can_reorder_by_b_total(tmp_path: Path) -> None:
     names, serials = _read_names_and_serials(out, row_count)
     assert names == ["李四", "王五", "张三"]
     assert serials == [1, 2, 3]
+    workbook = load_workbook(out)
+    worksheet = workbook["Sheet1"]
+    assert worksheet.cell(4, 1).value != "示例"
+    assert worksheet.sheet_view.pane.topLeftCell == "A4"
+    assert [(selection.activeCell, selection.sqref) for selection in worksheet.sheet_view.selection] == [("A4", "A4")]
 
 
 def test_multi_file_merge_can_sort_by_student_id(tmp_path: Path) -> None:

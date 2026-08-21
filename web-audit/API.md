@@ -37,7 +37,44 @@
 
 没有阻断性警告或已确认警告时，返回 `200` 和生成的 XLSX 流。附带安全元数据响应头 `X-Workbook-Warning-Count`、`X-Generated-Record-Count`；不得将警告正文或个人信息放入响应头。
 
+个人表2下载名使用 `{姓名}{年级}表2：北京理工大学睿信书院个人及班级综测成绩汇总版.xlsx`。
+
 若表 1 完整性问题需要确认且 `accept_warnings` 为 false，返回 `409`，`code` 为 `TABLE1_WARNINGS_REQUIRE_CONFIRMATION`，并含 `details.warnings` 和 `details.can_continue: true`。客户端展示清单，只有明确确认后才能带相同上传重新提交，不能静默继续。
+
+### 表1在线修复会话
+
+`.xlsx` 学生文件优先使用短期修复会话；旧 `POST /student/table2` 保留为 `.xlsm`/`.xls` 及兼容客户端入口。
+
+| 端点 | 用途 |
+| --- | --- |
+| `POST /api/v1/student/repair-sessions` | 上传表1和可选表2模板，返回带单元格坐标、表1行预览和编辑约束的问题列表 |
+| `GET /api/v1/student/repair-sessions/{id}` | 恢复未过期会话的处理进度 |
+| `PATCH /api/v1/student/repair-sessions/{id}/issues/{issue_id}` | 使用 `set`、`skip` 或 `unskip` 处理单个问题 |
+| `GET /api/v1/student/repair-sessions/{id}/events/search?q=...` | 搜索内置赛事名单，返回 B 类、C3 与“不加综测”候选项 |
+| `GET /api/v1/student/repair-sessions/{id}/events/{event_item_id}/c3-conversion?selected_event_id=...` | 获取 C3 可用行、原表编辑约束和迁移预填值 |
+| `GET /api/v1/student/repair-sessions/{id}/events/{event_item_id}/b1-participation?selected_event_id=...` | 获取 B2 孤儿赛事可补录的 B1 空行、预填值和编辑约束 |
+| `PATCH /api/v1/student/repair-sessions/{id}/events/{event_item_id}` | 使用 `keep`、`normalize`、`move_to_c3` 或 `delete` 处理一项赛事 |
+| `POST /api/v1/student/repair-sessions/{id}/events/skip` | 跳过剩余赛事名称与字段核对，不修改工作簿 |
+| `PATCH /api/v1/student/repair-sessions/{id}/event-checks/{issue_id}` | 修改或保留 B1 竞赛类型/B2 赛事级别 |
+| `POST /api/v1/student/repair-sessions/{id}/undo` | 撤销最近一次在线校对操作 |
+| `POST /api/v1/student/repair-sessions/{id}/finalize` | 二次校验、重新计算表1公式并生成最终表2 |
+| `GET /api/v1/student/repair-sessions/{id}/files/table1` | 下载修复后的表1 |
+| `GET /api/v1/student/repair-sessions/{id}/files/table2` | 下载最终表2 |
+| `GET /api/v1/student/repair-sessions/{id}/files/all` | 下载包含两份文件的 ZIP |
+
+普通及 Excel `x14:dataValidations` 扩展格式的下拉单元格，其修改值都必须属于原表1选项；客户端只提交问题/赛事标识和值，单元格坐标、可清理列与校验规则始终由服务端决定。会话默认一小时过期。
+
+会话依次处于 `repair_fields`、`normalize_event_names`、`review_event_fields`、`ready_to_finalize`、`ready`。精确命中的 B 类名称不再询问改名，但仍核对 B1 类型及具备单一明确规则的 B2 级别；用户保留自定义名称后，该项不参与后续核对。`normalize` 可在 `selected_event_id` 之外携带不超过 200 个字符的兼容字段 `custom_name`，也可使用 `location_names` 按当前赛事组中的 C 列坐标分别提交写入名称；坐标集合必须与服务端返回的赛事位置完全一致。表1写入的是逐行显示名称，但后续类型与级别仍按用户明确选择的名单赛事核查。名单中以分号明确列出的系列子赛事拆为独立标准名称，并继承公共前缀和原名单规则。名称略有差异但指向同一名单赛事的 B1/B2 会在同一规范化卡片中确认，用户也可选择分别规范名称。同一标准赛事允许包含不同级别或多个项目产生的多条独立 B1/B2 计分记录；逐行名称建议会保留可识别的级别，无法可靠拆分的项目、赛道或组别名称保留原文，不合并、删除或覆盖各行的其他字段与公式。仅出现在 B2 的赛事必须在同一卡片中选择补录 B1、关联已有 B1、声明往年已计分或保持现状；补录只写入 B1 的 C、E、G、I、L 输入字段并保留公式。C3 迁移仅写入 C、E、F、H、L 输入字段，保留 G、J、K、M、N 公式；同一赛事的 B1/B2 只确认一次并作为一个事务同时处理，失败时工作副本不变。
+
+原始上传保存为会话内不可变副本，所有修改发生在工作副本。没有发生实际工作簿修改时，前端仍只展示表2下载；发生任何修改后才展示修复后表1、表2和 ZIP。
+
+修复会话的表1、表2和 ZIP 下载名分别使用：
+
+- `{姓名}{年级}表1：北京理工大学睿信书院综合测评表.xlsx`
+- `{姓名}{年级}表2：北京理工大学睿信书院个人及班级综测成绩汇总版.xlsx`
+- `{姓名}+{学号}.zip`
+
+ZIP 内两份工作簿沿用上述表1、表2名称。在线校对预览中的年月字段统一显示为 `YYYY-MM`。
 
 ## 班长：合并班级表 2
 

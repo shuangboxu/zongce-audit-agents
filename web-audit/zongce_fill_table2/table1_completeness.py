@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+from openpyxl import load_workbook
 
 from zongce_audit.normalization import comparable_text, is_blank, normalize_text
 
@@ -17,6 +18,25 @@ MARKERS = {
     "c3": "文体活动分数C3",
     "c4": "志愿服务分数C4",
 }
+
+
+def _propagate_merged_values(file_path: str | Path, sheet_name: str, df: pd.DataFrame) -> pd.DataFrame:
+    """Expose a merged cell's anchor value at every covered coordinate for checks."""
+    df = df.astype(object)
+    workbook = load_workbook(file_path, data_only=True, read_only=False, keep_links=False)
+    try:
+        if sheet_name not in workbook.sheetnames:
+            return df
+        worksheet = workbook[sheet_name]
+        for merged_range in worksheet.merged_cells.ranges:
+            anchor_value = worksheet.cell(merged_range.min_row, merged_range.min_col).value
+            for row in range(merged_range.min_row, merged_range.max_row + 1):
+                for column in range(merged_range.min_col, merged_range.max_col + 1):
+                    if row <= df.shape[0] and column <= df.shape[1]:
+                        df.iat[row - 1, column - 1] = anchor_value
+        return df
+    finally:
+        workbook.close()
 
 
 def _is_placeholder_text(text: str) -> bool:
@@ -97,11 +117,6 @@ def _row_has_content(row_values: list[Any], primary_value: Any) -> bool:
     return False
 
 
-def _has_primary_content(value: Any) -> bool:
-    text = normalize_text(value)
-    return text not in {"", "0", "0.0"}
-
-
 def _check_section_rows(
     df: pd.DataFrame,
     *,
@@ -117,9 +132,11 @@ def _check_section_rows(
 
     for r in range(max(start, 0), min(end, df.shape[0] - 1) + 1):
         primary = df.iat[r, primary_col] if primary_col < df.shape[1] else None
-        # New rule: only rows with C-column(primary) filled are treated as valid entries
-        # that must be complete.
-        if not _has_primary_content(primary):
+        required_values = [df.iat[r, c] if c < df.shape[1] else None for c, _field_name in required_fields]
+        # A missing primary name must not hide a partially completed row. Formula
+        # defaults of 0 still count as empty, while any real value in a required
+        # field makes the whole row subject to completeness checks.
+        if not _row_has_content(required_values, primary):
             continue
 
         for c, field_name in required_fields:
@@ -132,6 +149,7 @@ def _check_section_rows(
 def check_table1_completeness(file_path: str | Path, sheet_name: str = "Sheet1") -> list[str]:
     path = Path(file_path)
     df = pd.read_excel(path, sheet_name=sheet_name, header=None)
+    df = _propagate_merged_values(path, sheet_name, df)
     issues: list[str] = []
 
     # Base profile fields.

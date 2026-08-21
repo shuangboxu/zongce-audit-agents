@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.worksheet.views import Selection
 
 
 TABLE2_HEADERS = [
@@ -27,8 +29,6 @@ TABLE2_HEADERS = [
     "C3总分",
     "志愿服务详情",
     "C4总分",
-    "占位列",
-    "占位列2",
     "C项总分",
 ]
 
@@ -99,6 +99,13 @@ def build_table2_template(path: Path) -> Path:
     worksheet.title = "Sheet1"
     for column, header in enumerate(TABLE2_HEADERS, start=1):
         worksheet.cell(3, column).value = header
+    worksheet.cell(4, 1).value = "示例"
+    worksheet.cell(4, 3).value = "示例姓名"
+    worksheet.cell(4, 22).value = "=SUM(O4,Q4,S4,U4)"
+    worksheet.cell(5, 22).value = "=SUM(O5,Q5,S5,U5)"
+    worksheet.freeze_panes = "A4"
+    worksheet.sheet_view.pane.topLeftCell = "A29"
+    worksheet.sheet_view.selection = [Selection(pane="bottomLeft", activeCell="H30", sqref="H30")]
 
     sheet3 = workbook.create_sheet("Sheet3")
     sheet3.cell(1, 1).value = "睿信行政班级"
@@ -110,5 +117,72 @@ def build_table2_template(path: Path) -> Path:
     sheet3.cell(2, 3).value = "测试专业"
 
     path.parent.mkdir(parents=True, exist_ok=True)
+    workbook.save(path)
+    return path
+
+
+def build_b_event_catalog(path: Path) -> Path:
+    """Create a small deidentified catalog covering B, C3 and no-credit decisions."""
+
+    payload = {
+        "title": "测试赛事名单",
+        "extracted_at": "2026-01-01T00:00:00+08:00",
+        "sheets": [
+            {
+                "name": "固定赛事",
+                "rows": [
+                    ["1", "全国大学生数学竞赛", "竞赛", "国家级"],
+                    ["2", "全国大学生创新实践赛", "科创", "按证明材料认定"],
+                    ["3", "冲突级别赛事", "竞赛", "国家级"],
+                    ["4", "冲突级别赛事", "竞赛", "省部级"],
+                    ["5", "<text#48>", "竞赛", ""],
+                ],
+            },
+            {"name": "计入C3文体加分", "rows": [["1", "校园文化艺术赛事"]]},
+            {"name": "目前不加综测", "rows": [["1", "测试训练营"]]},
+        ],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def build_event_table1(
+    path: Path,
+    title: str = "2025年全国大学生数学竞赛",
+    *,
+    formula_scores: bool = True,
+) -> Path:
+    """Add paired B1/B2 rows and formula-bearing C3 cells to the minimal Table1."""
+
+    build_table1(path)
+    workbook = load_workbook(path)
+    worksheet = workbook["Sheet1"]
+    worksheet["C11"] = title
+    worksheet["E11"] = "2025-09-01"
+    worksheet["G11"] = "科创活动（10分/次）"
+    worksheet["I11"] = "已完成"
+    worksheet["K11"] = "=2" if formula_scores else 2
+    worksheet["L11"] = "B1证明.pdf"
+    worksheet["M11"] = "=K11"
+
+    worksheet["C13"] = title
+    worksheet["D13"] = "2025-09-01"
+    worksheet["E13"] = "省部级"
+    worksheet["G13"] = "一等奖"
+    worksheet["J13"] = 1
+    worksheet["K13"] = 1
+    worksheet["L13"] = "B2证明.pdf"
+    worksheet["M13"] = "=5" if formula_scores else 5
+    worksheet["N13"] = "=M13"
+
+    for coordinate, formula in {
+        "G19": "=1",
+        "J19": "=0",
+        "K19": "=0",
+        "M19": "=F19+K19",
+        "N19": "=M19",
+    }.items():
+        worksheet[coordinate] = formula
     workbook.save(path)
     return path

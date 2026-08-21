@@ -11,12 +11,24 @@ from openpyxl.worksheet.worksheet import Worksheet
 from zongce_audit.normalization import comparable_text, normalize_text
 
 from .models import StudentFillRecord
+from .workbook_view import reset_workbook_view
 
 
 @dataclass
 class ClassMeta:
     advisor: str = ""
     major: str = ""
+
+
+def find_default_template(raw_dir: str | Path = "raw") -> Path | None:
+    directory = Path(raw_dir)
+    if not directory.is_dir():
+        return None
+    candidates = sorted(directory.glob("*.xlsx"))
+    for candidate in candidates:
+        if "表2" in candidate.name and "张三" in candidate.name:
+            return candidate
+    return next((candidate for candidate in candidates if "表2" in candidate.name), None)
 
 
 def _detect_header_row(ws: Worksheet, max_row: int = 30) -> int:
@@ -211,8 +223,9 @@ def fill_template_with_records(
         class_meta, sheet3_header_row, sheet3_class_col, sheet3_term_col = _extract_class_meta(ws3)
         sheet3_meta = (sheet3_header_row, sheet3_class_col, sheet3_term_col)
 
-    # Keep template demo row and start filling from row 5 (header is row 3).
-    data_start_row = header_row + 2
+    # Replace the template demo row directly so generated workbooks contain
+    # only real records below the header.
+    data_start_row = header_row + 1
     style_row = data_start_row
     _clear_data_block(ws, data_start_row, 1, ws.max_column)
 
@@ -248,7 +261,12 @@ def fill_template_with_records(
         ws.cell(target_row, col["c3_total"]).value = _as_excel_num(rec.c3_total)
         ws.cell(target_row, col["c4_detail"]).value = rec.c4_detail
         ws.cell(target_row, col["c4_total"]).value = _as_excel_num(rec.c4_total)
-        ws.cell(target_row, col["c_total"]).value = _as_excel_num(rec.c_total)
+    for target_row in range(data_start_row, ws.max_row + 1):
+        c_total_parts = [
+            ws.cell(target_row, col[key]).coordinate
+            for key in ("c1_total", "c2_total", "c3_total", "c4_total")
+        ]
+        ws.cell(target_row, col["c_total"]).value = f"=SUM({','.join(c_total_parts)})"
 
     if sheet3_name in wb.sheetnames:
         ws3 = wb[sheet3_name]
@@ -256,6 +274,11 @@ def fill_template_with_records(
         if header and class_col and term_col:
             term = next((r.term for r in sorted_records if r.term), "")
             _apply_term_to_sheet3(ws3, header, class_col, term_col, term)
+
+    wb.calculation.calcMode = "auto"
+    wb.calculation.fullCalcOnLoad = True
+    wb.calculation.forceFullCalc = True
+    reset_workbook_view(wb, sheet1_name, data_start_row)
 
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)

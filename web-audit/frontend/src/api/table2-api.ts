@@ -1,4 +1,4 @@
-import type { ApiError, Role } from '../types/api'
+import type { ApiError, B1Participation, C3Conversion, EventCatalogOption, RepairSession, Role } from '../types/api'
 
 export class RequestError extends Error {
   constructor(public readonly body: ApiError) { super(body.message) }
@@ -26,4 +26,109 @@ export function download(result: { file: Blob; filename: string }): void {
   link.download = result.filename
   link.click()
   URL.revokeObjectURL(link.href)
+}
+
+async function repairResponse(response: Response): Promise<RepairSession> {
+  if (!response.ok) throw new RequestError(await response.json() as ApiError)
+  return await response.json() as RepairSession
+}
+
+export async function createRepairSession(data: FormData): Promise<RepairSession> {
+  return repairResponse(await fetch('/api/v1/student/repair-sessions', { method: 'POST', body: data }))
+}
+
+export async function updateRepairIssue(
+  sessionId: string,
+  issueId: string,
+  action: 'set' | 'skip' | 'unskip',
+  value?: string,
+): Promise<RepairSession> {
+  return repairResponse(await fetch(`/api/v1/student/repair-sessions/${sessionId}/issues/${issueId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, value }),
+  }))
+}
+
+export async function finalizeRepairSession(sessionId: string): Promise<RepairSession> {
+  return repairResponse(await fetch(`/api/v1/student/repair-sessions/${sessionId}/finalize`, { method: 'POST' }))
+}
+
+export async function searchRepairEvents(sessionId: string, query: string): Promise<EventCatalogOption[]> {
+  const response = await fetch(`/api/v1/student/repair-sessions/${sessionId}/events/search?q=${encodeURIComponent(query)}`)
+  if (!response.ok) throw new RequestError(await response.json() as ApiError)
+  return (await response.json() as { options: EventCatalogOption[] }).options
+}
+
+export async function getC3Conversion(
+  sessionId: string,
+  eventItemId: string,
+  selectedEventId: string,
+): Promise<C3Conversion> {
+  const response = await fetch(
+    `/api/v1/student/repair-sessions/${sessionId}/events/${eventItemId}/c3-conversion?selected_event_id=${encodeURIComponent(selectedEventId)}`,
+  )
+  if (!response.ok) throw new RequestError(await response.json() as ApiError)
+  return await response.json() as C3Conversion
+}
+
+export async function getB1Participation(
+  sessionId: string,
+  eventItemId: string,
+  selectedEventId: string,
+  customName: string,
+): Promise<B1Participation> {
+  const response = await fetch(
+    `/api/v1/student/repair-sessions/${sessionId}/events/${eventItemId}/b1-participation`
+    + `?selected_event_id=${encodeURIComponent(selectedEventId)}&custom_name=${encodeURIComponent(customName)}`,
+  )
+  if (!response.ok) throw new RequestError(await response.json() as ApiError)
+  return await response.json() as B1Participation
+}
+
+export async function updateRepairEvent(
+  sessionId: string,
+  eventItemId: string,
+  action: 'keep' | 'normalize' | 'move_to_c3' | 'delete' | 'separate',
+  selectedEventId?: string,
+  values?: Record<string, string>,
+  customName?: string,
+  participationAction?: 'create_b1' | 'link_existing' | 'previous_year' | 'keep_missing',
+  linkedB1EventItemId?: string,
+  locationNames?: Record<string, string>,
+): Promise<RepairSession> {
+  return repairResponse(await fetch(`/api/v1/student/repair-sessions/${sessionId}/events/${eventItemId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action,
+      selected_event_id: selectedEventId,
+      values,
+      custom_name: customName,
+      location_names: locationNames,
+      participation_action: participationAction,
+      linked_b1_event_item_id: linkedB1EventItemId,
+    }),
+  }))
+}
+
+export async function skipRepairEvents(sessionId: string): Promise<RepairSession> {
+  return repairResponse(await fetch(`/api/v1/student/repair-sessions/${sessionId}/events/skip`, { method: 'POST' }))
+}
+
+export async function updateEventConsistency(
+  sessionId: string,
+  issueId: string,
+  action: 'set' | 'keep',
+  value?: string,
+): Promise<RepairSession> {
+  return repairResponse(await fetch(`/api/v1/student/repair-sessions/${sessionId}/event-checks/${issueId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, value }),
+  }))
+}
+
+export async function undoRepairAction(sessionId: string): Promise<RepairSession> {
+  return repairResponse(await fetch(`/api/v1/student/repair-sessions/${sessionId}/undo`, { method: 'POST' }))
 }
