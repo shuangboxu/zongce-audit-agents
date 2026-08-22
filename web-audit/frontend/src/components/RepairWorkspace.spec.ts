@@ -49,7 +49,9 @@ describe('RepairWorkspace', () => {
     expect(wrapper.get('table').text()).toContain('测试赛事')
     expect(wrapper.get('th').attributes('colspan')).toBe('2')
     expect(wrapper.get('td.target').text()).toContain('未填写')
-    expect(wrapper.get('select').findAll('option').map(option => option.text())).toEqual(['请选择', '已完成', '进行中'])
+    const options = wrapper.get('select').findAll('option')
+    expect(options[0].attributes('hidden')).toBeDefined()
+    expect(options.slice(1).map(option => option.text())).toEqual(['已完成', '进行中'])
     expect(wrapper.find('input[type="text"]').exists()).toBe(false)
   })
 

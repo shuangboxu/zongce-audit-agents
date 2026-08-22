@@ -91,7 +91,7 @@ async function finalize() {
             v-model="value"
             :disabled="busy || !currentIssue.editor.editable"
           >
-            <option value="" disabled>请选择</option>
+            <option value="" disabled hidden>请选择</option>
             <option v-for="option in currentIssue.editor.options" :key="option" :value="option">{{ option }}</option>
           </select>
           <input

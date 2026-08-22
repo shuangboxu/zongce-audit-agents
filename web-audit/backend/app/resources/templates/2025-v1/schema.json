@@ -1,0 +1,237 @@
+{
+  "schema_version": 1,
+  "template_version": "2025-v1",
+  "rule_version": "2026-08-21",
+  "project_filename": "综测填写进度.zc.json",
+  "proof_directory": "证明材料",
+  "supported_browsers": ["Edge 120+", "Chrome 120+"],
+  "profile_cells": {
+    "term": "M2",
+    "grade": "C3",
+    "class_name": "E3",
+    "major": "H3",
+    "name": "K3",
+    "student_id": "N3"
+  },
+  "profile_fields": {
+    "term": {"label": "统计学期", "type": "select", "required": true, "options": []},
+    "name": {"label": "姓名", "type": "text", "required": true, "maximum_length": 40},
+    "student_id": {"label": "学号", "type": "text", "required": true, "maximum_length": 20},
+    "grade": {"label": "年级", "type": "select", "required": true, "options": []},
+    "class_name": {"label": "行政班级", "type": "select", "required": true, "options_from": "profile_rules.class_names"},
+    "major": {"label": "专业", "type": "select", "required": true, "options": [
+      "光电信息与智能感测（类）",
+      "电子信息实验班",
+      "集成电路与电子类",
+      "电子科学与技术（全英文教学专业）",
+      "电气工程及其自动化（卓越班）",
+      "机器人工程",
+      "自动化",
+      "自动化（全英文教学专业）",
+      "计算机科学与技术",
+      "人工智能",
+      "软件工程",
+      "数据科学与大数据技术",
+      "数据科学与大数据技术（全英文教学专业）",
+      "网络空间安全类"
+    ]},
+    "advisor": {"label": "辅导员", "type": "select", "required": false, "options_from": "profile_rules.advisors"}
+  },
+  "proof_options": [
+    "有电子证明",
+    "有纸质证明，在手头",
+    "有纸质证明，在学校",
+    "尚未开出证明"
+  ],
+  "categories": [
+    {
+      "key": "b1",
+      "label": "B1 实践创新参与",
+      "short_label": "B1",
+      "start_row": 6,
+      "capacity": 12,
+      "score_cap": 40,
+      "marker_cell": "B5",
+      "marker_text": "实践创新参与分B1",
+      "fields": [
+        {"key": "name", "label": "实践创新赛事名称", "type": "text", "column": 3, "required": true, "maximum_length": 160, "event_name": true},
+        {"key": "date", "label": "赛事开始时间 (年-月)", "type": "month", "column": 5, "required": true},
+        {"key": "contest_type", "label": "竞赛类型", "type": "select", "column": 7, "required": true, "options": [
+          {"value": "学科竞赛（5分/次）", "score": 5},
+          {"value": "科创活动（10分/次）", "score": 10}
+        ]},
+        {"key": "completion", "label": "完成情况", "type": "select", "column": 9, "required": true, "options": [
+          "统计学期内 参与且完成",
+          "统计学期内 仅报名参与",
+          "之前学期报名 统计学期结题"
+        ]},
+        {"key": "proof_status", "label": "证明材料", "type": "select", "column": 12, "required": true, "options_from": "proof_options"}
+      ]
+    },
+    {
+      "key": "b2",
+      "label": "B2 创新成果（赛事）",
+      "short_label": "B2赛事",
+      "start_row": 19,
+      "capacity": 11,
+      "score_cap": 100,
+      "marker_cell": "B18",
+      "marker_text": "创新成果分B2",
+      "fields": [
+        {"key": "name", "label": "实践创新赛事名称", "type": "text", "column": 3, "required": true, "maximum_length": 160, "event_name": true},
+        {"key": "date", "label": "赛事开始时间 (年-月)", "type": "month", "column": 4, "required": true},
+        {"key": "level", "label": "级别", "type": "select", "column": 5, "required": true, "options": [
+          {"value": "国际级", "score": 70},
+          {"value": "国家级", "score": 70},
+          {"value": "省部级", "score": 40},
+          {"value": "学校级", "score": 20},
+          {"value": "院级", "score": 10}
+        ]},
+        {"key": "rank", "label": "名次/名次系数", "type": "select", "column": 7, "required": true, "options": [
+          {"value": "一等奖（第一名）/系数1", "coefficient": 1},
+          {"value": "二等奖（第二三名）/系数0.8", "coefficient": 0.8},
+          {"value": "三等奖（第四名及以后）/系数0.6", "coefficient": 0.6},
+          {"value": "优秀奖等个性化奖项/系数0.4", "coefficient": 0.4}
+        ]},
+        {"key": "participation", "label": "团队参与系数", "type": "select", "column": 10, "required": true, "options": [
+          {"value": "第1作者/系数1", "coefficient": 1},
+          {"value": "第2/3作者/系数0.8", "coefficient": 0.8},
+          {"value": "第4作者及以后/系数0.5", "coefficient": 0.5}
+        ]},
+        {"key": "proof_status", "label": "证明材料", "type": "select", "column": 12, "required": true, "options_from": "proof_options"}
+      ]
+    },
+    {
+      "key": "academic",
+      "label": "B2 创新成果（学术成果）",
+      "short_label": "B2学术",
+      "start_row": 31,
+      "capacity": 6,
+      "score_cap": 100,
+      "marker_cell": "C30",
+      "marker_text": "学术成果名称",
+      "fields": [
+        {"key": "name", "label": "学术成果名称", "type": "text", "column": 3, "required": true, "maximum_length": 200},
+        {"key": "date", "label": "发表时间 (年-月)", "type": "month", "column": 5, "required": true},
+        {"key": "achievement_type", "label": "成果等级/基础分数", "type": "select", "column": 7, "required": true, "options": [
+          {"value": "SCI/60分", "score": 60},
+          {"value": "EI/40分", "score": 40},
+          {"value": "其他/30分", "score": 30}
+        ]},
+        {"key": "author_role", "label": "学术成果参与系数", "type": "select", "column": 10, "required": true, "options": [
+          {"value": "第一作者/系数1", "coefficient": 1},
+          {"value": "第二、三作者/系数0.8", "coefficient": 0.8},
+          {"value": "其他作者/系数0.5", "coefficient": 0.5}
+        ]},
+        {"key": "proof_status", "label": "证明材料", "type": "select", "column": 12, "required": true, "options_from": "proof_options"}
+      ]
+    },
+    {
+      "key": "c1",
+      "label": "C1 社会工作",
+      "short_label": "C1",
+      "start_row": 38,
+      "capacity": 6,
+      "score_cap": 40,
+      "marker_cell": "B37",
+      "marker_text": "社会工作表现分数C1",
+      "fields": [
+        {"key": "organization", "label": "所在学生组织（或班号）", "type": "text", "column": 3, "required": true, "maximum_length": 160},
+        {"key": "date", "label": "任职开始时间 (年-月)", "type": "month", "column": 5, "required": true},
+        {"key": "position", "label": "职务", "type": "select", "column": 6, "required": true, "options": [
+          {"value": "书记处、主席团/≤40", "maximum_score": 40},
+          {"value": "部长团/≤30", "maximum_score": 30},
+          {"value": "睿信书院或对应学院学生组织优秀干事/≤10", "maximum_score": 10},
+          {"value": "班长、团支书/≤40", "maximum_score": 40},
+          {"value": "其他班团委员/≤30", "maximum_score": 30},
+          {"value": "层长≤10", "maximum_score": 10}
+        ]},
+        {"key": "role", "label": "正副职", "type": "select", "column": 9, "required": true, "options": [
+          {"value": "正职", "coefficient": 1},
+          {"value": "副职", "coefficient": 0.8}
+        ]},
+        {"key": "score", "label": "得分", "type": "number", "column": 10, "required": true, "minimum": 0, "maximum": 40, "step": 0.1},
+        {"key": "proof_status", "label": "证明材料", "type": "select", "column": 12, "required": true, "options_from": "proof_options"}
+      ]
+    },
+    {
+      "key": "c2",
+      "label": "C2 社会实践",
+      "short_label": "C2",
+      "start_row": 45,
+      "capacity": 10,
+      "score_cap": 20,
+      "marker_cell": "B44",
+      "marker_text": "社会实践分数C2",
+      "fields": [
+        {"key": "name", "label": "实践名称", "type": "text", "column": 3, "required": true, "maximum_length": 160},
+        {"key": "date", "label": "实践开始时间 (年-月)", "type": "month", "column": 5, "required": true},
+        {"key": "participation", "label": "参与系数", "type": "select", "column": 6, "required": true, "options": [
+          {"value": "团长/系数1", "participation_coefficient": 1, "award_coefficient": 1},
+          {"value": "队员/系数0.8", "participation_coefficient": 0.8, "award_coefficient": 0.8},
+          {"value": "仅计算获奖(团长)/参与系数0，获奖系数1", "participation_coefficient": 0, "award_coefficient": 1},
+          {"value": "仅计算获奖(队员)/参与系数0，获奖系数0.8", "participation_coefficient": 0, "award_coefficient": 0.8}
+        ]},
+        {"key": "award", "label": "获奖等级", "type": "select", "column": 8, "required": true, "options": [
+          {"value": "仅参与，无获奖", "score": 0},
+          {"value": "校级以上 一等奖/20分", "score": 20},
+          {"value": "校级以上 二等奖/16分", "score": 16},
+          {"value": "校级以上 三等奖、优秀奖/12分", "score": 12},
+          {"value": "院级 一等奖/12分", "score": 12},
+          {"value": "院级 二等奖/10分", "score": 10},
+          {"value": "院级 三等奖、优秀奖/8分", "score": 8}
+        ]},
+        {"key": "proof_status", "label": "证明材料", "type": "select", "column": 12, "required": true, "options_from": "proof_options"}
+      ]
+    },
+    {
+      "key": "c3",
+      "label": "C3 文体活动",
+      "short_label": "C3",
+      "start_row": 56,
+      "capacity": 15,
+      "score_cap": 30,
+      "marker_cell": "B55",
+      "marker_text": "文体活动分数C3",
+      "fields": [
+        {"key": "name", "label": "活动名称", "type": "text", "column": 3, "required": true, "maximum_length": 160},
+        {"key": "date", "label": "活动举办时间 (年-月)", "type": "month", "column": 5, "required": true},
+        {"key": "participation_score", "label": "参与分", "type": "number", "column": 6, "required": true, "minimum": 0, "maximum": 3, "step": 0.1},
+        {"key": "team", "label": "团队系数", "type": "select", "column": 7, "required": true, "options": [
+          {"value": "个人/系数1", "coefficient": 1},
+          {"value": "团队队长/系数1", "coefficient": 1},
+          {"value": "团队队员/系数0.8", "coefficient": 0.8}
+        ]},
+        {"key": "award", "label": "获奖等级", "type": "select", "column": 8, "required": true, "options": [
+          {"value": "仅参与，无获奖", "score": 0},
+          {"value": "省部级及以上 一等奖或第1名/30分", "score": 30},
+          {"value": "省部级及以上 二等奖或第2、3名/30分", "score": 30},
+          {"value": "省部级及以上 三等奖或第4名及以后/30分", "score": 30},
+          {"value": "校级 一等奖或第1名/20分", "score": 20},
+          {"value": "校级 二等奖或第2、3名/10分", "score": 10},
+          {"value": "校级 三等奖或第4名及以后/5分", "score": 5},
+          {"value": "院级及其他 一等奖或第1名/10分", "score": 10},
+          {"value": "院级及其他 二等奖或第2、3名/8分", "score": 8},
+          {"value": "院级及其他 三等奖或第4名及以后/6分", "score": 6}
+        ]},
+        {"key": "proof_status", "label": "证明材料", "type": "select", "column": 12, "required": true, "options_from": "proof_options"}
+      ]
+    },
+    {
+      "key": "c4",
+      "label": "C4 志愿服务",
+      "short_label": "C4",
+      "start_row": 72,
+      "capacity": 8,
+      "score_cap": 10,
+      "marker_cell": "B71",
+      "marker_text": "志愿服务分数C4",
+      "fields": [
+        {"key": "name", "label": "志愿服务活动名称", "type": "text", "column": 3, "required": true, "maximum_length": 160},
+        {"key": "date", "label": "活动时间 (年-月)", "type": "month", "column": 6, "required": true},
+        {"key": "hours", "label": "志愿时长（小时）", "type": "number", "column": 8, "required": true, "minimum": 0, "maximum": 500, "step": 0.5},
+        {"key": "proof_status", "label": "证明材料", "type": "select", "column": 12, "required": true, "options_from": "proof_options"}
+      ]
+    }
+  ]
+}

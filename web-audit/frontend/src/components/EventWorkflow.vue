@@ -435,7 +435,7 @@ async function finalize() {
           <label v-if="participationAction === 'link_existing'" class="b1-link-select">
             <span>选择已有 B1 记录</span>
             <select v-model="linkedB1Id">
-              <option value="" disabled>请选择</option>
+              <option value="" disabled hidden>请选择</option>
               <option v-for="candidate in item.b1_link_candidates" :key="candidate.event_item_id" :value="candidate.event_item_id">
                 {{ candidate.title }}
               </option>
@@ -449,7 +449,7 @@ async function finalize() {
                 <label v-for="field in b1Plan.fields" :key="field.key">
                   <span>{{ field.label }}</span>
                   <select v-if="field.editor.type === 'select'" v-model="b1Values[field.key]" :disabled="busy || !field.editor.editable">
-                    <option value="" disabled>请选择</option>
+                    <option value="" disabled hidden>请选择</option>
                     <option v-for="option in field.editor.options" :key="option" :value="option">{{ option }}</option>
                   </select>
                   <input
@@ -482,7 +482,7 @@ async function finalize() {
               <label v-for="field in c3Plan.fields" :key="field.key">
                 <span>{{ field.label }} · {{ field.cell }}</span>
                 <select v-if="field.editor.type === 'select'" v-model="c3Values[field.key]" :disabled="busy || !field.editor.editable">
-                  <option value="" disabled>请选择</option>
+                  <option value="" disabled hidden>请选择</option>
                   <option v-for="option in field.editor.options" :key="option" :value="option">{{ option }}</option>
                 </select>
                 <input

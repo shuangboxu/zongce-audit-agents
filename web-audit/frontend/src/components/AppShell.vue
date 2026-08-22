@@ -1,5 +1,11 @@
 <script setup lang="ts">
-const links = [{ path: '/student', label: '学生' }, { path: '/leader', label: '班长' }, { path: '/counselor', label: '辅导员' }]
+const links = [
+  { path: '/student', label: '表1 → 表2' },
+  { path: '/student/fill', label: '填写助手' },
+  { path: '/leader', label: '表2合并' },
+  { path: '/leader/audit', label: '本地审核' },
+  { path: '/counselor', label: '辅导员' },
+]
 </script>
 
 <template>

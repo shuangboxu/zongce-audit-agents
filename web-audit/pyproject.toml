@@ -13,6 +13,8 @@ dependencies = [
   "openpyxl>=3.1.0",
   "flask>=3.0.0",
   "gunicorn>=21.2.0",
+  "Pillow>=11.0.0",
+  "PyMuPDF>=1.24.0",
 ]
 
 [project.optional-dependencies]
@@ -24,6 +26,7 @@ test = [
 zongce-audit = "zongce_audit.cli:main"
 zongce-fill-table2 = "zongce_fill_table2.cli:main"
 web-audit = "backend.app.run:main"
+web-audit-ocr-worker = "backend.app.ocr_worker:main"
 
 [tool.setuptools]
 include-package-data = true
@@ -32,3 +35,4 @@ include-package-data = true
 include = ["backend", "backend.*", "zongce_audit", "zongce_audit.*", "zongce_fill_table2", "zongce_fill_table2.*"]
 
 [tool.setuptools.package-data]
+"backend.app" = ["resources/templates/2025-v1/*.json", "resources/templates/2025-v1/*.xlsx"]

@@ -1,0 +1,39 @@
+{
+  "template_version": "2025-v1",
+  "schema_version": 1,
+  "rule_version": "2026-08-21",
+  "released_at": "2026-08-21",
+  "applicable_term": "以table1.xlsx的M2统计学期与C3年级下拉为准",
+  "source": "北京理工大学睿信书院2025版正式表格的脱敏兼容模板",
+  "privacy": "模板不含学生姓名、学号、填写项目或证明材料信息",
+  "files": {
+    "table1": {
+      "name": "table1.xlsx",
+      "sha256": "551c51a85cedc27497bc26076cf1ba75c3232f4cf3db3545e74549532bc5c013"
+    },
+    "table2": {
+      "name": "table2.xlsx",
+      "sha256": "891e82906493ed6716c0c9614b0bac8694019345624cdd3213ae3cf84ccc5493"
+    },
+    "schema": {
+      "name": "schema.json",
+      "sha256": "c9550c19e0007233888e7aa545d0dbea7ee50a2fc37141d396a3628255238761"
+    }
+  },
+  "attachments": {
+    "event_score_proof": {
+      "name": "附件：赛事综测加分证明.docx",
+      "path": "attachments/附件：赛事综测加分证明.docx",
+      "sha256": "91b7b87dfbd40d2a3b44887f32bc80e39dbed7bbc5454bf7b46e5311b25fc35f"
+    }
+  },
+  "compatible_categories": [
+    "b1",
+    "b2",
+    "academic",
+    "c1",
+    "c2",
+    "c3",
+    "c4"
+  ]
+}

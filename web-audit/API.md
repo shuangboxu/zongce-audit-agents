@@ -2,7 +2,7 @@
 
 ## 范围与约定
 
-本文是**目标 v1 契约**，不是当前 HTML 端点说明。生产环境浏览器调用统一使用 `/api/v1`；开发环境由 Vite 将 `/api` 代理至 Flask，生产环境由 Nginx 完成同样代理。
+本文记录当前 v1 JSON、上传和下载契约。生产环境浏览器调用统一使用 `/api/v1`；开发环境由 Vite 将 `/api` 代理至 Flask，生产环境由 Nginx 完成同样代理。
 
 - 请求与错误 JSON 使用 UTF-8，字段为 `snake_case`。
 - 上传操作使用 `multipart/form-data`，文件字段见各端点说明。
@@ -22,6 +22,69 @@
 ```
 
 `GET /healthz` 可暂时作为部署兼容别名，但不是前端长期契约。
+
+## 综测表格填写助手
+
+助手入口为 `/student/fill`。填写项目和证明材料长期保存在用户选择的本地目录。除用户明确触发的扫描PDF OCR短期任务外，以下接口均为无会话请求；服务器不会提供草稿恢复或长期下载链接。
+
+### 版本化资源
+
+| 端点 | 返回 |
+| --- | --- |
+| `GET /api/v1/assistant/manifest` | 模板、schema、规则版本和SHA-256，以及本地保存/临时处理边界 |
+| `GET /api/v1/assistant/schema` | `profile_fields` 个人信息控件类型/合法选项、七类填写区域、容量、分数规则；统计学期和年级分别从默认表1 `M2`/`C3` 下拉动态提取，班级/辅导员规则从版本化表2提取 |
+| `GET /api/v1/assistant/events?limit=5000&q=...` | B类、C3和不加综测赛事目录；不接收学生信息 |
+| `GET /api/v1/assistant/templates/{table1\|table2}` | 脱敏默认 `.xlsx` 模板 |
+| `GET /api/v1/assistant/attachments/event-score-proof` | 下载版本化的“附件：赛事综测加分证明.docx”；不接收学生数据 |
+
+### 证明材料姓名/学号定位
+
+| 端点 | 用途 |
+| --- | --- |
+| `POST /api/v1/assistant/proofs/locate-image` | 对 JPG/PNG/WebP 图片执行中英文OCR，分别以完整姓名和完整学号返回归一化候选方框；学号不做相似匹配。 |
+| `POST /api/v1/assistant/proofs/analyze-document` | 对文字型 PDF 直接搜索文字层；Word 临时转为 PDF 后使用相同流程。扫描PDF返回页数、OCR是否可用及单次页数上限，不自动OCR。 |
+| `POST /api/v1/assistant/proofs/ocr-document` | 用户为扫描PDF选择起始页和页数后创建短期OCR任务，返回 `202`、任务ID、排队位置和状态地址。 |
+| `GET /api/v1/assistant/proofs/ocr-jobs/{id}` | 返回 `queued`、`running`、`completed`、`failed` 或 `cancelled`，以及安全进度；完成时返回候选局部截图和方框。 |
+| `DELETE /api/v1/assistant/proofs/ocr-jobs/{id}` | 取消等待或运行中的OCR任务；等待中的原PDF立即删除，运行中的任务在页间停止。 |
+
+同步定位端点的表单字段均为 `proof_file`、`name` 和 `student_id`；姓名、学号至少一项有效。扫描PDF OCR另接收 `start_page` 和 `page_count`，页数不能超过部署配置。响应只包含 `target`、`box`、可选置信度/页码和局部截图，不返回全文OCR结果。同步文件在单请求随机临时目录中处理并在响应前删除；扫描PDF使用随机短期任务目录，原PDF在完成、失败或取消后立即删除，结果按TTL清理。图片方框由浏览器端经用户确认后烘焙并覆盖本地原图；Word/PDF原文件不修改，生成的带框 PNG 作为新材料保存。
+
+扫描PDF任务由独立worker处理。`HEAVY_JOB_CONCURRENCY=auto` 时，worker从Linux cgroup/系统读取有效CPU、可用内存和一分钟负载，每启动一项后重新计算是否领取下一项；并发数量不写死。资源不足时任务保持排队，队列达到动态或人工配置上限时返回 `429 OCR_QUEUE_FULL`。
+
+### `POST /api/v1/assistant/templates/validate`
+
+表单字段为 `kind=table1|table2` 和 `template_file`。只接受 `.xlsx`。成功返回SHA-256及安全映射预览，包括工作表、分类容量、数据起始行、公式数、合并区域数、命名区域数和下拉规则数；不返回单元格内容。缺少标题、分类区域、公式、下拉、命名区域或表2第4行C项总分公式时，返回逐项的 `ASSISTANT_TEMPLATE_INVALID`。上传副本在响应前清理。
+
+### `POST /api/v1/assistant/templates/inspect-set`
+
+表单字段 `table1_template` 和 `table2_template` 必须同时提供 `.xlsx`。服务在同一随机临时目录中检查两表结构，从表1 `M2`/`C3` 下拉返回统计学期和年级，并从表2返回班级/辅导员联动规则、两份哈希和映射摘要。响应含 `retention=deleted`，不创建服务器会话或缓存模板。
+
+### `POST /api/v1/assistant/generate`
+
+表单字段：
+
+| 字段 | 必填 | 规则 |
+| --- | --- | --- |
+| `project` | 是 | 不超过2 MB的结构化项目JSON，包含 `schema_version`、学生信息、七类项目及 `preview_scores` |
+| `table1_template` | 否 | 本次请求使用的兼容 `.xlsx` 表1模板 |
+| `table2_template` | 否 | 本次请求使用的兼容 `.xlsx` 表2模板 |
+
+服务器重新校验所有下拉、年月、数字范围、容量和必填项，并独立复算 `b1_total`、`b2_total`、`b_total`、`c1_total` 至 `c_total`。与浏览器 `preview_scores` 相差超过0.01时返回 `409 ASSISTANT_SCORE_MISMATCH`，不生成文件。不加综测且保留为本地草稿的项目带 `excluded_from_scoring=true`，不会写入工作簿。表1保存后会在隔离的 LibreOffice 临时配置中重新计算公式并写入缓存；重算不可用时返回 `503 FORMULA_RECALC_UNAVAILABLE`，不会交付缓存为空的工作簿。
+
+本地项目中的B2可使用 `linked_b1_id`、`b1_resolution` 和 `reuse_linked_b1_proofs` 记录B1对应关系、往年计入例外与材料复用偏好。服务器不持久化项目或学生状态；生成表1时会把赛事身份、B1/B2记录编号、关联组及往年计分处理写入受保护的中文结构化单元格批注，供班长审核精确还原。
+
+成功返回只含两份工作簿的ZIP，下载名为 `{姓名}+{学号}.zip`；响应含 `X-Table1-Name`、`X-Table2-Name` 和 `X-Temporary-Retention: deleted`。前端在支持目录写入时把两份工作簿保存到本地，再以流式方式加入平铺的“证明材料”生成最终ZIP；证明材料不会随本接口上传。
+
+### `POST /api/v1/assistant/audit`
+
+表单字段 `archives` 接收一份或多份学生ZIP。服务端在独立临时目录内检查ZIP路径安全、压缩展开大小、ZIP/工作簿命名、模板结构、表1/表2信息与分数一致性、证明材料平铺命名、重复/断号/孤儿/缺失和异常扩展名。成功JSON的每份结果包含：
+
+- `status`、有边界的 `issues` 和文件数量；
+- 本次主动上传ZIP内解析出的学生信息与分类汇总；
+- `items`：按表1项目返回字段标签/值、证明前缀及对应材料名，供班长在本地并排预览；
+- `proof_files`：ZIP内材料成员名。
+
+浏览器在本地解包材料用于图片/PDF预览，服务器仅临时解析Excel；审核决定和备注由班长另存为本地JSON，不会发往服务器。响应中的 `retention` 明确说明临时文件已清理。
 
 ## 学生：生成个人表 2
 

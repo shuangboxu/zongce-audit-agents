@@ -13,7 +13,6 @@ from openpyxl import load_workbook
 from .b_event_catalog import B1_COMPETITION, B1_INNOVATION, BEvent, BEventCatalog, compact_event_name, comparable_event_name
 from .table1_completeness import MARKERS
 from .table1_repair import (
-    SECTION_FIELDS,
     _display_value,
     _editor_for_cell,
     _extended_validations,

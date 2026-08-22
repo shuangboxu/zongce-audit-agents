@@ -1,0 +1,17 @@
+[Unit]
+Description=Web Audit resource-aware PDF OCR worker
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/web-audit
+EnvironmentFile=/opt/web-audit/deploy/.env
+ExecStart=/opt/web-audit/.venv/bin/web-audit-ocr-worker
+Nice=10
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

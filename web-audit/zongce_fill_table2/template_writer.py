@@ -1,23 +1,42 @@
 from __future__ import annotations
 
+import re
 from copy import copy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from openpyxl import load_workbook
+from openpyxl.workbook.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
 from zongce_audit.normalization import comparable_text, normalize_text
 
 from .models import StudentFillRecord
 from .workbook_view import reset_workbook_view
+from .workbook_protection import protect_table2_workbook
 
 
 @dataclass
 class ClassMeta:
     advisor: str = ""
     major: str = ""
+
+
+def remove_broken_defined_names(workbook: Workbook) -> list[str]:
+    """Remove names that Excel cannot resolve in the saved workbook package."""
+    removed: list[str] = []
+    has_external_links = bool(getattr(workbook, "_external_links", None))
+    for name, defined_name in list(workbook.defined_names.items()):
+        expression = str(defined_name.attr_text or "")
+        missing_external_target = (
+            not has_external_links
+            and re.search(r"\[\d+\][^!]*!", expression) is not None
+        )
+        if "#REF!" in expression or missing_external_target:
+            del workbook.defined_names[name]
+            removed.append(name)
+    return removed
 
 
 def find_default_template(raw_dir: str | Path = "raw") -> Path | None:
@@ -278,6 +297,8 @@ def fill_template_with_records(
     wb.calculation.calcMode = "auto"
     wb.calculation.fullCalcOnLoad = True
     wb.calculation.forceFullCalc = True
+    remove_broken_defined_names(wb)
+    protect_table2_workbook(wb, ws, data_start_row=data_start_row, columns=col)
     reset_workbook_view(wb, sheet1_name, data_start_row)
 
     output = Path(output_path)
