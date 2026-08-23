@@ -18,6 +18,10 @@ from openpyxl.utils.cell import range_boundaries
 from werkzeug.datastructures import FileStorage
 
 from zongce_fill_table2.fill_project import (
+    ASSISTANT_FORMAT_PROPERTY,
+    ASSISTANT_RECORD_COMMENT_AUTHOR,
+    ASSISTANT_RECORD_COMMENT_HEADER,
+    ASSISTANT_RECORD_FORMAT_VERSION,
     FillProjectError,
     build_record_from_project,
     fill_table1_from_project,
@@ -39,6 +43,7 @@ from .upload_validation import save_and_validate_upload
 
 logger = logging.getLogger(__name__)
 XLSX_MIMETYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+AUDIT_PARSER_VERSION = 3
 
 
 @dataclass(frozen=True)
@@ -290,6 +295,39 @@ def assistant_events(config: dict, query: str = "", limit: int = 2000) -> dict[s
     else:
         events = [event.as_option() for event in sorted(catalog.entries, key=lambda item: item.display_name)[:bounded]]
     return {"version": catalog.version, "events": events}
+
+
+def _audit_event_catalog(config: dict):
+    source = config.get("B_EVENT_CATALOG_PATH")
+    if not source or not Path(str(source)).is_file():
+        return None
+    try:
+        return load_b_event_catalog(str(source), config.get("B_EVENT_ALIASES_PATH"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        logger.warning("audit event catalog could not be loaded", exc_info=True)
+        return None
+
+
+def _attach_catalog_guidance(items: list[dict[str, Any]], catalog: Any) -> None:
+    if catalog is None:
+        return
+    for item in items:
+        reference = item.get("event_reference") or {}
+        if reference.get("status") != "matched":
+            continue
+        event = catalog.get(str(reference.get("catalog_event_id", "")))
+        if event is None:
+            event = catalog.exact(str(reference.get("catalog_event_name", "")))
+        if event is None or event.classification != "b_event":
+            continue
+        reference.update(
+            {
+                "catalog_note": event.note,
+                "expected_b2_level": event.expected_b2_level,
+                "level_policy": event.level_policy,
+                "guidance_catalog_version": catalog.version,
+            }
+        )
 
 
 def assistant_template(config: dict, kind: str) -> Path:
@@ -645,16 +683,33 @@ def _display_cell(value: Any) -> str:
     return str(value).strip()
 
 
-def _event_reference_from_comment(comment: Any) -> dict[str, str] | None:
+def _record_reference_from_comment(comment: Any) -> dict[str, Any] | None:
     text = str(getattr(comment, "text", "") or "")
-    if not text.startswith("[综测赛事对应关系]"):
+    if text.splitlines()[:1] != [ASSISTANT_RECORD_COMMENT_HEADER]:
+        return None
+    if str(getattr(comment, "author", "") or "") != ASSISTANT_RECORD_COMMENT_AUTHOR:
         return None
     values: dict[str, str] = {}
     for line in text.splitlines()[1:]:
         label, separator, value = line.partition("：")
         if separator:
             values[label.strip()] = value.strip()
-    raw_status = values.get("赛事名单状态", values.get("关联状态", ""))
+    if values.get("格式版本") != ASSISTANT_RECORD_FORMAT_VERSION:
+        return None
+    record_id = values.get("记录ID", "")
+    category_key = values.get("类别", "")
+    if not record_id or record_id == "未记录" or category_key not in {"b1", "b2", "academic", "c1", "c2", "c3", "c4"}:
+        return None
+    result: dict[str, Any] = {
+        "format_version": values.get("格式版本", ""),
+        "generator_version": values.get("生成版本", ""),
+        "project_id": values.get("项目编号", ""),
+        "record_id": record_id,
+        "record_number": values.get("记录编号", ""),
+        "category_key": category_key,
+        "event_reference": None,
+    }
+    raw_status = values.get("赛事名单状态", "")
     status = {
         "matched": "matched",
         "unlisted": "unlisted",
@@ -662,8 +717,8 @@ def _event_reference_from_comment(comment: Any) -> dict[str, str] | None:
         "未收录，已确认申请新增": "unlisted",
     }.get(raw_status, "")
     if not status:
-        return None
-    return {
+        return result
+    result["event_reference"] = {
         "status": status,
         "catalog_event_id": values.get("对应名单赛事编号", ""),
         "catalog_event_name": values.get("对应名单赛事", ""),
@@ -674,8 +729,16 @@ def _event_reference_from_comment(comment: Any) -> dict[str, str] | None:
         "linked_b1_record": values.get("关联B1记录", ""),
         "linked_b2_records": values.get("关联B2记录", ""),
         "participation_resolution": values.get("B1参与处理", ""),
-        "association_source": "批注精确还原" if values.get("关联组编号") else "",
+        "association_source": "助手标准批注" if values.get("关联组编号") else "",
     }
+    return result
+
+
+def _assistant_format_marker(workbook: Any) -> str:
+    for prop in workbook.custom_doc_props:
+        if prop.name == ASSISTANT_FORMAT_PROPERTY:
+            return str(prop.value or "")
+    return ""
 
 
 def _field_value(item: dict[str, Any], key: str) -> str:
@@ -685,31 +748,10 @@ def _field_value(item: dict[str, Any], key: str) -> str:
 def _restore_event_links(items: list[dict[str, Any]]) -> None:
     b1_items = [item for item in items if item.get("category_key") == "b1" and item.get("event_reference")]
     b2_items = [item for item in items if item.get("category_key") == "b2" and item.get("event_reference")]
-    for item in b1_items + b2_items:
+    c3_items = [item for item in items if item.get("category_key") == "c3" and item.get("event_reference")]
+    for item in b1_items + b2_items + c3_items:
         reference = item["event_reference"]
         reference["written_name"] = _field_value(item, "name")
-
-    # 旧版文件没有精确关联字段时，仅在赛事身份和月份均唯一吻合时推断。
-    for b2 in b2_items:
-        reference = b2["event_reference"]
-        if reference.get("association_source") or reference.get("linked_b1_record"):
-            continue
-        candidates = []
-        for b1 in b1_items:
-            b1_reference = b1["event_reference"]
-            same_catalog = (
-                comparable_text(reference.get("catalog_event_name", ""))
-                and comparable_text(reference.get("catalog_event_name", ""))
-                == comparable_text(b1_reference.get("catalog_event_name", ""))
-            )
-            same_written_name = comparable_text(_field_value(b2, "name")) == comparable_text(_field_value(b1, "name"))
-            same_date = _field_value(b2, "date") == _field_value(b1, "date")
-            if same_date and (same_catalog or same_written_name):
-                candidates.append(b1)
-        if len(candidates) == 1:
-            reference["linked_b1_record"] = str(candidates[0].get("proof_prefix", ""))
-            reference["participation_resolution"] = "本学年存在唯一对应B1"
-            reference["association_source"] = "旧文件保守推断"
 
 
 def _event_link_issues(items: list[dict[str, Any]]) -> list[str]:
@@ -721,7 +763,7 @@ def _event_link_issues(items: list[dict[str, Any]]) -> list[str]:
     }
     for item in items:
         reference = item.get("event_reference") or {}
-        if reference.get("association_source") != "批注精确还原":
+        if reference.get("association_source") != "助手标准批注":
             continue
         current = str(reference.get("record_number", ""))
         if item.get("category_key") == "b2":
@@ -752,7 +794,7 @@ def _table1_protection_issues(path: Path) -> list[str]:
             for cell in row
         ):
             issues.append("表1存在可直接修改的公式单元格。")
-        if any(cell.comment and _event_reference_from_comment(cell.comment) for row in worksheet.iter_rows() for cell in row):
+        if any(cell.comment and _record_reference_from_comment(cell.comment) for row in worksheet.iter_rows() for cell in row):
             if not worksheet.protection.objects:
                 issues.append("表1赛事关联批注未受保护，关联信息需人工复核。")
         return issues
@@ -777,11 +819,12 @@ def _table2_protection_issues(path: Path) -> list[str]:
         workbook.close()
 
 
-def _table1_items(path: Path, schema: dict[str, Any]) -> list[dict[str, Any]]:
+def _table1_items(path: Path, schema: dict[str, Any]) -> tuple[list[dict[str, Any]], str, str]:
     """提取审核页面需要的逐项表1字段，不返回工作簿路径或内部坐标。"""
     workbook = load_workbook(path, read_only=False, data_only=False, keep_links=False)
     try:
         worksheet = workbook["Sheet1"]
+        marker_version = _assistant_format_marker(workbook)
         items: list[dict[str, Any]] = []
         b2_display_index = 0
         for category in schema.get("categories", []):
@@ -790,6 +833,7 @@ def _table1_items(path: Path, schema: dict[str, Any]) -> list[dict[str, Any]]:
                 row = int(category["start_row"]) + row_offset
                 fields: list[dict[str, str]] = []
                 event_reference = None
+                record_reference = None
                 for field in category.get("fields", []):
                     cell = worksheet.cell(row, int(field["column"]))
                     fields.append(
@@ -799,8 +843,10 @@ def _table1_items(path: Path, schema: dict[str, Any]) -> list[dict[str, Any]]:
                             "value": _display_cell(cell.value),
                         }
                     )
-                    if field.get("event_name") and category_key in {"b1", "b2"}:
-                        event_reference = _event_reference_from_comment(cell.comment)
+                    parsed_reference = _record_reference_from_comment(cell.comment)
+                    if parsed_reference:
+                        record_reference = parsed_reference
+                        event_reference = parsed_reference.get("event_reference")
                 active_values = [field["value"] for field in fields if field["key"] != "proof_status"]
                 if not any(active_values):
                     continue
@@ -810,8 +856,15 @@ def _table1_items(path: Path, schema: dict[str, Any]) -> list[dict[str, Any]]:
                 else:
                     prefix = f"{category_key.upper()}-{row_offset + 1}"
                 proof_status = next((field["value"] for field in fields if field["key"] == "proof_status"), "")
+                standard_reference = bool(
+                    marker_version == ASSISTANT_RECORD_FORMAT_VERSION
+                    and record_reference
+                    and record_reference.get("category_key") == category_key
+                )
                 items.append(
                     {
+                        "record_id": str(record_reference.get("record_id")) if standard_reference else f"ordinary:{category_key}:{row}",
+                        "source_confidence": "standard" if standard_reference else "position",
                         "category": "B2" if category_key == "academic" else category_key.upper(),
                         "category_key": category_key,
                         "category_label": str(category["label"]),
@@ -824,7 +877,13 @@ def _table1_items(path: Path, schema: dict[str, Any]) -> list[dict[str, Any]]:
                     }
                 )
         _restore_event_links(items)
-        return items
+        record_ids = [str(item["record_id"]) for item in items]
+        standard = (
+            marker_version == ASSISTANT_RECORD_FORMAT_VERSION
+            and all(item["source_confidence"] == "standard" for item in items)
+            and len(record_ids) == len(set(record_ids))
+        )
+        return items, "assistant_standard" if standard else "ordinary", marker_version if standard else ""
     finally:
         workbook.close()
 
@@ -836,7 +895,7 @@ def _record_from_table1_items(student: dict[str, str], items: list[dict[str, Any
         event_reference = item.get("event_reference") or {}
         entries[category_key].append(
             {
-                "id": f"{category_key}-{len(entries[category_key]) + 1}",
+                "id": str(item.get("record_id") or f"{category_key}-{len(entries[category_key]) + 1}"),
                 "values": {field["key"]: field["value"] for field in item["fields"]},
                 "proofs": [],
                 "catalog_event_id": "audit-matched" if event_reference.get("status") == "matched" else "",
@@ -890,6 +949,21 @@ def _proof_correspondence_issues(proofs: list[str], items: list[dict[str, Any]])
         if item["proof_status"] and "尚未开出" not in item["proof_status"] and not item["proof_files"]:
             issues.append(f"{prefix}在表1中声明有证明，但ZIP中未找到对应材料。")
     return issues
+
+
+def _attach_item_fingerprints(items: list[dict[str, Any]], file_fingerprints: dict[str, str]) -> None:
+    for item in items:
+        payload = {
+            "category_key": item.get("category_key"),
+            "fields": item.get("fields", []),
+            "event_reference": item.get("event_reference"),
+            "proofs": [
+                {"name": name, "sha256": file_fingerprints.get(name, "")}
+                for name in item.get("proof_files", [])
+            ],
+        }
+        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        item["fingerprint"] = hashlib.sha256(encoded).hexdigest()
 
 
 def _table2_matches_record(path: Path, record: Any) -> bool:
@@ -946,6 +1020,7 @@ def audit_student_archives(*, uploads: list[FileStorage], config: dict, request_
     if len(uploads) > int(config["MAX_TABLE2_FILES"]):
         raise ApiError(400, "INVALID_REQUEST", "ZIP数量超过限制。", {"field": "archives"})
     results: list[dict[str, Any]] = []
+    event_catalog = _audit_event_catalog(config)
     with tempfile.TemporaryDirectory(prefix="assistant_audit_") as temporary:
         workspace = Path(temporary)
         for index, upload in enumerate(uploads, start=1):
@@ -967,6 +1042,13 @@ def audit_student_archives(*, uploads: list[FileStorage], config: dict, request_
                     if total_uncompressed > int(config["MAX_UPLOAD_BYTES"]) * 8:
                         raise BadZipFile("expanded content too large")
                     names = [info.filename.replace("\\", "/") for info in members]
+                    file_fingerprints = {
+                        name: hashlib.sha256(archive.read(info)).hexdigest()
+                        for info, name in zip(members, names, strict=True)
+                    }
+                    submission_fingerprint = hashlib.sha256(
+                        json.dumps(file_fingerprints, sort_keys=True, separators=(",", ":")).encode("utf-8")
+                    ).hexdigest()
                     if len(names) != len(set(names)):
                         issues.append("ZIP中存在重复路径。")
                     table1 = [name for name in names if "表1：" in name and name.endswith(".xlsx")]
@@ -985,6 +1067,8 @@ def audit_student_archives(*, uploads: list[FileStorage], config: dict, request_
                     student: dict[str, str] | None = None
                     categories: dict[str, dict[str, Any]] | None = None
                     items: list[dict[str, Any]] = []
+                    source_kind = "ordinary"
+                    source_version = ""
                     if len(table1) == 1:
                         table1_path = workspace / f"audit_table1_{index}.xlsx"
                         table1_path.write_bytes(archive.read(table1[0]))
@@ -1015,7 +1099,7 @@ def audit_student_archives(*, uploads: list[FileStorage], config: dict, request_
                             record = parsed_record
                             can_compare_table2 = False
                             try:
-                                items = _table1_items(table1_path, schema)
+                                items, source_kind, source_version = _table1_items(table1_path, schema)
                                 record = _record_from_table1_items(student, items, schema)
                                 can_compare_table2 = True
                             except (FillProjectError, KeyError, ValueError, OSError):
@@ -1023,6 +1107,8 @@ def audit_student_archives(*, uploads: list[FileStorage], config: dict, request_
                             else:
                                 issues.extend(_proof_correspondence_issues(proofs, items))
                                 issues.extend(_event_link_issues(items))
+                                _attach_catalog_guidance(items, event_catalog)
+                                _attach_item_fingerprints(items, file_fingerprints)
 
                             categories = {
                                 "B1": {"detail": record.b1_detail, "total": record.b1_total},
@@ -1049,6 +1135,12 @@ def audit_student_archives(*, uploads: list[FileStorage], config: dict, request_
                                     issues.append("表2模板版本或结构与当前规则不兼容。")
                                 else:
                                     issues.extend(_table2_protection_issues(table2_path))
+                                try:
+                                    table2_records, _ = parse_table2_file(table2_path, DEFAULT_CONFIG)
+                                except Exception:  # noqa: BLE001 - profile fallback stays bounded to this workbook
+                                    table2_records = []
+                                if len(table2_records) == 1 and table2_records[0].advisor:
+                                    student["advisor"] = table2_records[0].advisor
                                 if can_compare_table2 and not _table2_matches_record(table2_path, record):
                                     issues.append("表2基础信息、项目详情或分数与表1不一致。")
                     results.append(
@@ -1061,12 +1153,19 @@ def audit_student_archives(*, uploads: list[FileStorage], config: dict, request_
                             "categories": categories,
                             "items": items,
                             "proof_files": proofs,
+                            "source_kind": source_kind,
+                            "source_version": source_version,
+                            "audit_parser_version": AUDIT_PARSER_VERSION,
+                            "template_version": assistant_manifest(config).get("template_version", ""),
+                            "file_fingerprints": file_fingerprints,
+                            "submission_fingerprint": submission_fingerprint,
                         }
                     )
             except (BadZipFile, OSError):
                 results.append({"index": index, "status": "invalid", "issues": ["ZIP无法安全读取。"]})
         logger.info("assistant_audited request_id=%s archive_count=%d", request_id, len(uploads))
     return {
+        "contract_version": 2,
         "results": results,
         "summary": {
             "total": len(results),

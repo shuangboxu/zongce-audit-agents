@@ -207,7 +207,6 @@ def protect_table2_workbook(
         "student_id",
         "grade",
         "class_name",
-        "advisor",
         "major",
         "b1_detail",
         "b2_detail",

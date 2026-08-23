@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { AssistantSchema, FillProject, WorkspaceMode } from '../types/assistant'
+import type { AssistantSchema, CatalogEvent, FillProject, WorkspaceMode } from '../types/assistant'
 import { generateAssistantFiles } from '../api/assistant-api'
 import { buildLocalArchive, downloadServerBundle, generatedOutputsExist, outputNames, saveServerWorkbooks } from '../services/generation'
 import { checkProofFiles } from '../services/proof-manager'
 import { categoryScore, validateProject } from '../services/project-scoring'
 import { loadCustomTemplateSet } from '../services/template-manager'
+import C3CatalogReview from './C3CatalogReview.vue'
+import { associateExactC3Entries } from '../services/c3-catalog-review'
 
 const props = defineProps<{
   schema: AssistantSchema
   project: FillProject
+  events: CatalogEvent[]
   directory: FileSystemDirectoryHandle | null
   mode: WorkspaceMode
 }>()
@@ -58,6 +61,20 @@ const previewScores = computed(() => {
     c_total: Math.min(100, c1 + c2 + c3 + c4),
   }
 })
+const scoreRows = computed(() => [
+  { key: 'B1', value: previewScores.value.b1_total, total: false },
+  { key: 'B2', value: previewScores.value.b2_total, total: false },
+  { key: 'B类总分', value: previewScores.value.b_total, total: true },
+  { key: 'C1', value: previewScores.value.c1_total, total: false },
+  { key: 'C2', value: previewScores.value.c2_total, total: false },
+  { key: 'C3', value: previewScores.value.c3_total, total: false },
+  { key: 'C4', value: previewScores.value.c4_total, total: false },
+  { key: 'C类总分', value: previewScores.value.c_total, total: true },
+])
+
+function scoreText(score: number): string {
+  return score.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')
+}
 
 function setProgress(message: string, percent: number) {
   progress.value = message
@@ -72,6 +89,7 @@ async function checkMaterials(): Promise<boolean> {
 
 async function generate() {
   success.value = ''
+  if (associateExactC3Entries(props.project, props.events)) emit('changed')
   if (problems.value.length) return emit('error', '请先处理检查清单中的问题。')
   if (!await checkMaterials()) return emit('error', '本地证明材料有变化或缺失，请先修复。')
   const hasExistingOutput = Boolean(props.project.generation) || Boolean(props.directory && await generatedOutputsExist(props.directory, props.project))
@@ -123,7 +141,12 @@ function cancel() {
 
 <template>
   <section class="generation-panel">
-    <header class="category-heading"><div><p class="section-kicker">最后一步</p><h2>检查与生成</h2><p>先检查字段和本地材料，再生成表1、表2及最终ZIP。</p></div></header>
+    <header class="category-heading"><div><p class="section-kicker">最后一步</p><h2>检查与生成</h2></div></header>
+
+    <section class="audit-score-summary generation-score-summary" aria-labelledby="generation-score-title">
+      <header><strong id="generation-score-title">分类得分</strong></header>
+      <div><article v-for="row in scoreRows" :key="row.key" :class="{ total: row.total }"><strong>{{ row.key }}</strong><span><b>{{ scoreText(row.value) }}</b> 分</span></article></div>
+    </section>
 
     <div class="generation-grid">
       <section>
@@ -137,6 +160,8 @@ function cancel() {
         <ul class="output-list"><li>{{ names.table1 }}</li><li>{{ names.table2 }}</li><li>证明材料/（{{ proofCount }} 份，{{ (proofBytes / 1024 / 1024).toFixed(1) }} MB）</li><li>{{ names.archive }}</li></ul>
       </section>
     </div>
+
+    <C3CatalogReview :schema="schema" :project="project" :events="events" :directory="directory" @changed="emit('changed')" @error="emit('error', $event)" @navigate="emit('navigate', $event)" />
 
     <section class="current-template">
       <div><strong>当前项目模板</strong><span v-if="project.template_selection?.source === 'custom'">自定义 · {{ project.custom_templates?.table1?.name }} · {{ project.custom_templates?.table2?.name }}</span><span v-else>默认 {{ project.template_version }}</span><button v-if="mode === 'folder'" class="text-action" type="button" :disabled="busy" @click="emit('changeTemplate')">更换模板</button></div>

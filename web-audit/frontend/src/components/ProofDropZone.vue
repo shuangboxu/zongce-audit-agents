@@ -14,7 +14,6 @@ const emit = defineEmits<{ changed: []; error: [message: string] }>()
 const dragging = ref(false)
 const busy = ref(false)
 const previews = ref<Record<string, string>>({})
-const linkedProofName = ref('')
 const reuseTargetIds = ref<string[]>([])
 const reuseMessage = ref('')
 const markingMessage = ref('')
@@ -36,13 +35,6 @@ const marking = ref<{
   method?: 'ocr' | 'document_text'
 } | null>(null)
 const selectedCandidate = computed(() => marking.value?.candidates[marking.value.selected] || null)
-const availableProofs = computed(() => {
-  const result = new Map<string, ProofReference>()
-  Object.values(props.project.entries).flat().forEach((entry) => {
-    if (entry.id !== props.entry.id) entry.proofs.forEach((proof) => result.set(proof.name, proof))
-  })
-  return [...result.values()]
-})
 const reuseTargets = computed(() => {
   const labels: Record<string, string> = {
     b1: 'B1', b2: 'B2赛事', academic: 'B2学术', c1: 'C1', c2: 'C2', c3: 'C3', c4: 'C4',
@@ -163,20 +155,6 @@ async function move(item: ProofReference, direction: -1 | 1) {
     emit('changed')
   } catch (error) {
     emit('error', error instanceof Error ? error.message : '材料顺序调整失败。')
-  } finally { busy.value = false }
-}
-
-async function linkExisting() {
-  if (!props.directory || !linkedProofName.value) return
-  busy.value = true
-  try {
-    const source = await proofFile(props.directory, linkedProofName.value)
-    await addProofFiles(props.directory, props.project, props.entry, [source])
-    linkedProofName.value = ''
-    await refreshPreviews()
-    emit('changed')
-  } catch (error) {
-    emit('error', error instanceof Error ? error.message : '关联材料失败。')
   } finally { busy.value = false }
 }
 
@@ -434,7 +412,6 @@ async function saveMark(payload: { blob: Blob; box: [number, number, number, num
       <span>{{ busy ? '正在写入本地…' : '拖入材料，或点击选择文件' }}</span>
       <small>文件立即写入“证明材料”目录，并按当前项目顺序规范命名</small>
     </label>
-    <div v-if="availableProofs.length && directory" class="proof-link-existing"><select v-model="linkedProofName"><option value="" disabled hidden>关联已有材料（将复制一份）</option><option v-for="item in availableProofs" :key="item.name" :value="item.name">{{ item.name }} · {{ item.original_name }}</option></select><button type="button" :disabled="!linkedProofName || busy" @click="linkExisting">关联</button></div>
     <details v-if="entry.proofs.length && reuseTargets.length && directory" class="proof-batch-reuse">
       <summary>将本项材料复用到其他项目</summary>
       <p>只需上传一次；勾选多个目标后，系统会复制材料并按各项目编号规范命名。</p>

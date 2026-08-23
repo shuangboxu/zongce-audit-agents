@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AssistantSchema, CatalogEvent, FillProject } from '../types/assistant'
-import { b1LinkCandidates, categoryScore, eventMatches, exactEvent, linkedB1, validateProject } from './project-scoring'
+import { b1LinkCandidates, categoryScore, eventMatches, exactEvent, linkedB1, rankEventMatches, validateProject } from './project-scoring'
 import { desiredProofNames } from './proof-manager'
 
 const schema: AssistantSchema = {
@@ -59,6 +59,16 @@ describe('assistant project rules', () => {
     const value = project()
     value.entries.b1[0].values.date = '2025-09-01'
     expect(validateProject(schema, value).some((item) => item.path.endsWith('.date'))).toBe(true)
+  })
+
+  it('ignores years and rounds when ranking C3 and B catalog names', () => {
+    const catalog: CatalogEvent[] = [
+      { ...events[0], event_id: 'c3-1', canonical_name: '北理百科知识竞赛', display_name: '北理百科知识竞赛', classification: 'c3' },
+      { ...events[0], event_id: 'b-1', canonical_name: '人文知识竞赛', display_name: '人文知识竞赛', classification: 'b_event' },
+    ]
+    expect(rankEventMatches('2025百科知识竞赛', catalog)[0]).toMatchObject({ event: { event_id: 'c3-1' }, score: 0.96 })
+    expect(rankEventMatches('2025北京理工大学人文知识竞赛', catalog)[0]).toMatchObject({ event: { event_id: 'b-1' }, score: 0.94 })
+    expect(rankEventMatches('睿信书院国防知识竞赛', catalog)[0].score).toBeLessThan(0.9)
   })
 
   it('rejects profile values outside the spreadsheet selection lists', () => {

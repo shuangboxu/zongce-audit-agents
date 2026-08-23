@@ -59,13 +59,23 @@ export async function inspectTemplateSet(table1: File, table2: File): Promise<Te
 }
 
 export async function auditArchives(files: File[]): Promise<{
+  contract_version: number
   results: AuditResult[]
   summary: { total: number; ok: number; needs_review: number; invalid: number }
   retention: string
 }> {
   const form = new FormData()
   files.forEach((file) => form.append('archives', file))
-  return apiJson(await fetch(`${API_ROOT}/audit`, { method: 'POST', body: form }))
+  const payload = await apiJson<{
+    contract_version: number
+    results: AuditResult[]
+    summary: { total: number; ok: number; needs_review: number; invalid: number }
+    retention: string
+  }>(await fetch(`${API_ROOT}/audit`, { method: 'POST', body: form }))
+  if (payload.contract_version !== 2) {
+    throw new Error('审核服务版本与前端不一致，请重启本地后端后刷新工作区。现有学生文件不会被修改。')
+  }
+  return payload
 }
 
 function proofLocationForm(file: File, name: string, studentId: string): FormData {

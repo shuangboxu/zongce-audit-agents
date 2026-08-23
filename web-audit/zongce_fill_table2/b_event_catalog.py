@@ -271,7 +271,7 @@ def _row_types(sheet_name: str, row: list[Any]) -> tuple[set[str], bool]:
 
 
 def _level(note: str) -> tuple[str | None, str]:
-    if any(token in note for token in ("按证明", "按证书", "实际获奖等级")):
+    if any(token in note for token in ("按证明", "按证书", "按奖状", "实际获奖等级", "证书实际", "奖状实际", "按实际情况")):
         return None, "proof_required"
     found: list[str] = []
     for level in _LEVELS:

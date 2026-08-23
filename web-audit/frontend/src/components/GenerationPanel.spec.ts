@@ -53,9 +53,22 @@ function project(): FillProject {
 }
 
 describe('generation problem navigation', () => {
+  it('shows the score overview directly below the generation heading without explanatory notes', () => {
+    const wrapper = mount(GenerationPanel, {
+      props: { schema, project: project(), events: [], directory: null, mode: 'folder' },
+    })
+
+    const scoreSummary = wrapper.get('.generation-score-summary')
+    expect(scoreSummary.get('header').text()).toBe('分类得分')
+    expect(scoreSummary.findAll('article')).toHaveLength(8)
+    expect(scoreSummary.findAll('article.total')).toHaveLength(2)
+    expect(wrapper.text()).not.toContain('先检查字段和本地材料')
+    expect(wrapper.text()).not.toContain('分数取自当前表1')
+  })
+
   it('emits the exact validation path for every field problem', async () => {
     const wrapper = mount(GenerationPanel, {
-      props: { schema, project: project(), directory: null, mode: 'folder' },
+      props: { schema, project: project(), events: [], directory: null, mode: 'folder' },
     })
 
     const buttons = wrapper.findAll('.problem-list button')

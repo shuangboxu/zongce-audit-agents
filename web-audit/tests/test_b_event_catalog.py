@@ -5,6 +5,8 @@ from pathlib import Path
 
 from zongce_fill_table2.b_event_catalog import load_b_event_catalog
 
+from backend.app.services.assistant_service import _attach_catalog_guidance
+
 from .factories import build_b_event_catalog
 
 
@@ -25,6 +27,27 @@ def test_catalog_marks_conflicting_duplicate_levels_as_unknown(tmp_path: Path) -
 
     assert event.expected_b2_level is None
     assert event.level_policy == "unknown"
+
+
+def test_audit_guidance_uses_catalog_level_policy_and_original_note(tmp_path: Path) -> None:
+    catalog = load_b_event_catalog(build_b_event_catalog(tmp_path / "catalog.json"))
+    items = [
+        {
+            "category_key": "b2",
+            "event_reference": {
+                "status": "matched",
+                "catalog_event_name": "全国大学生创新实践赛",
+            },
+        }
+    ]
+
+    _attach_catalog_guidance(items, catalog)
+
+    reference = items[0]["event_reference"]
+    assert reference["catalog_note"] == "按证明材料认定"
+    assert reference["level_policy"] == "proof_required"
+    assert reference["expected_b2_level"] is None
+    assert reference["guidance_catalog_version"] == catalog.version
 
 
 def test_generic_project_title_does_not_receive_a_forced_recommendation(tmp_path: Path) -> None:

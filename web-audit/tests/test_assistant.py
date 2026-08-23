@@ -15,6 +15,7 @@ from backend.app import create_app
 from backend.app.services import assistant_service, ocr_job_service, proof_marking_service
 from backend.app.services.resource_capacity import ResourceSnapshot, calculate_worker_capacity
 from zongce_fill_table2.table1_repair import _resolve_libreoffice
+from zongce_fill_table2.fill_project import ASSISTANT_FORMAT_PROPERTY, ASSISTANT_RECORD_COMMENT_HEADER
 
 
 @pytest.fixture
@@ -120,6 +121,9 @@ def _project() -> dict:
             }],
             "c3": [{
                 "id": "c3-1",
+                "catalog_event_id": "c3-event-1",
+                "catalog_event_name": "测试文体活动标准名称",
+                "event_match_status": "matched",
                 "values": {
                     "name": "测试文体活动",
                     "date": "2025-05",
@@ -163,6 +167,7 @@ def test_assistant_resources_are_versioned_and_sanitized(client) -> None:
     manifest = client.get("/api/v1/assistant/manifest")
     schema = client.get("/api/v1/assistant/schema")
     table1 = client.get("/api/v1/assistant/templates/table1")
+    table2 = client.get("/api/v1/assistant/templates/table2")
     attachment = client.get("/api/v1/assistant/attachments/event-score-proof")
 
     assert manifest.status_code == 200
@@ -185,6 +190,13 @@ def test_assistant_resources_are_versioned_and_sanitized(client) -> None:
     assert schema.json["profile_fields"]["grade"]["options"] == ["2024级"]
     assert "睿信2401" in schema.json["profile_fields"]["class_name"]["options"]
     assert "数据科学与大数据技术（全英文教学专业）" in schema.json["profile_fields"]["major"]["options"]
+    class_rules = {
+        item["class_name"]: item["advisor"]
+        for item in schema.json["profile_rules"]["items"]
+    }
+    assert class_rules["睿信2408"] == "郭宸孜"
+    assert class_rules["睿信2413"] == "黄颖"
+    assert class_rules["睿信2424"] == "赵宏亚"
     workbook = load_workbook(BytesIO(table1.data), data_only=False)
     worksheet = workbook["Sheet1"]
     assert worksheet["K3"].value is None
@@ -211,6 +223,18 @@ def test_assistant_resources_are_versioned_and_sanitized(client) -> None:
         for cell in row
         if isinstance(cell.value, str) and cell.value.startswith("=")
     )
+    table2_workbook = load_workbook(BytesIO(table2.data), data_only=False)
+    table2_sheet = table2_workbook["Sheet1"]
+    table2_validations = {
+        str(item.sqref): str(item.formula1)
+        for item in table2_sheet.data_validations.dataValidation
+    }
+    assert table2_validations["E4:E33"] == "Sheet3!$A$1"
+    assert table2_validations["F4:F33"] == "Sheet3!$A$2:$A$25"
+    assert table2_validations["H4:H33"] == "Sheet3!$C$2:$C$6"
+    assert table2_sheet["G4"].value == '=IFERROR(VLOOKUP(F4,Sheet3!$A$2:$B$25,2,FALSE),"")'
+    assert table2_sheet["G33"].value == '=IFERROR(VLOOKUP(F33,Sheet3!$A$2:$B$25,2,FALSE),"")'
+    assert table2_sheet["G4"].protection.locked is True
 
 
 def test_assistant_generates_two_workbooks_and_cleans_temporary_directory(client, tmp_path: Path, monkeypatch) -> None:
@@ -269,6 +293,9 @@ def test_assistant_generates_two_workbooks_and_cleans_temporary_directory(client
     assert "关联状态：matched" not in source["C6"].comment.text
     assert source["C19"].comment is not None
     assert "关联B1记录：B1-1" in source["C19"].comment.text
+    assert source["C56"].comment is not None
+    assert "记录编号：C3-1" in source["C56"].comment.text
+    assert "对应名单赛事：测试文体活动标准名称" in source["C56"].comment.text
     assert source["E6"].value.year == 2025 and source["E6"].value.month == 9
     assert source["C31"].value == "脱敏论文"
     assert source["K6"].value.startswith("=IFERROR")
@@ -303,6 +330,7 @@ def test_assistant_generates_two_workbooks_and_cleans_temporary_directory(client
     assert summary["L4"].value == 92.8
     assert summary["M4"].value == 97.8
     assert summary["V4"].value == "=SUM(O4,Q4,S4,U4)"
+    assert summary["G4"].protection.locked is True
     assert summary["A5"].value is None
     assert summary.sheet_view.topLeftCell == "A1"
     assert summary.protection.sheet is True
@@ -693,6 +721,7 @@ def test_assistant_audit_matches_table1_table2_and_proofs_item_by_item(client) -
     )
 
     assert response.status_code == 200
+    assert response.json["contract_version"] == 2
     result = response.json["results"][0]
     assert result["status"] == "ok", result["issues"]
     assert len(result["items"]) == 7
@@ -706,10 +735,59 @@ def test_assistant_audit_matches_table1_table2_and_proofs_item_by_item(client) -
         "catalog_version": "未记录",
         "record_number": "B2-1",
         "linked_b1_record": "B1-1",
-        "association_source": "批注精确还原",
+        "association_source": "助手标准批注",
     }
     assert expected_reference.items() <= b2_items[0]["event_reference"].items()
+    assert result["source_kind"] == "assistant_standard"
+    assert result["source_version"] == "1"
+    assert result["audit_parser_version"] == 3
+    assert result["student"]["advisor"] == _project()["student"]["advisor"]
+    assert result["template_version"] == "2025-v1"
+    assert {item["record_id"] for item in result["items"]} == {
+        "b1-1", "b2-1", "academic-1", "c1-1", "c2-1", "c3-1", "c4-1"
+    }
+    assert all(item["source_confidence"] == "standard" for item in result["items"])
+    assert all(len(item["fingerprint"]) == 64 for item in result["items"])
+    c3_item = next(item for item in result["items"] if item["category"] == "C3")
+    assert c3_item["event_reference"]["catalog_event_name"] == "测试文体活动标准名称"
+    assert c3_item["event_reference"]["record_number"] == "C3-1"
+    assert c3_item["event_reference"]["written_name"] == "测试文体活动"
     assert any(field["label"] == "赛事开始时间 (年-月)" and field["value"] == "2025-09" for field in b2_items[0]["fields"])
+
+
+def test_assistant_audit_treats_incomplete_marker_files_as_ordinary(client) -> None:
+    generated = client.post(
+        "/api/v1/assistant/generate",
+        data={"project": json.dumps(_project(), ensure_ascii=False)},
+    )
+    changed = BytesIO()
+    with ZipFile(BytesIO(generated.data)) as source, ZipFile(changed, "w") as target:
+        for name in source.namelist():
+            payload = source.read(name)
+            if "表1：" in name:
+                workbook = load_workbook(BytesIO(payload), data_only=False)
+                assert any(
+                    cell.comment and cell.comment.text.startswith(ASSISTANT_RECORD_COMMENT_HEADER)
+                    for row in workbook["Sheet1"].iter_rows()
+                    for cell in row
+                )
+                del workbook.custom_doc_props[ASSISTANT_FORMAT_PROPERTY]
+                output = BytesIO()
+                workbook.save(output)
+                payload = output.getvalue()
+            target.writestr(name, payload)
+    changed.seek(0)
+
+    response = client.post(
+        "/api/v1/assistant/audit",
+        data={"archives": (changed, "测试同学+1120240001.zip")},
+    )
+
+    assert response.status_code == 200
+    result = response.json["results"][0]
+    assert result["source_kind"] == "ordinary"
+    assert result["source_version"] == ""
+    assert all(item["source_confidence"] == "position" for item in result["items"])
 
 
 def test_assistant_audit_reports_orphans_gaps_and_names_without_echoing_paths(client) -> None:

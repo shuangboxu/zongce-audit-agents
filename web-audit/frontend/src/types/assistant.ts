@@ -136,6 +136,14 @@ export interface ProjectEntry {
   linked_proofs_initialized?: boolean
   excluded_from_scoring?: boolean
   validation_status?: 'draft' | 'needs_attention' | 'ready'
+  catalog_review?: {
+    source_name: string
+    decision: 'normalized_c3' | 'kept_c3' | 'moved_to_b1' | 'moved_to_b1_b2'
+    event_id: string
+    event_name: string
+    classification: CatalogEvent['classification']
+    decided_at: string
+  }
 }
 
 export interface FillProject {
@@ -192,6 +200,10 @@ export interface ValidationProblem {
 
 export type WorkspaceMode = 'folder' | 'fallback'
 
+// Keep this aligned with backend/app/services/assistant_service.py.
+// A parser bump forces local audit snapshots to be rebuilt without changing source files.
+export const CURRENT_AUDIT_PARSER_VERSION = 3
+
 export interface AuditResult {
   index: number
   status: 'ok' | 'needs_review' | 'invalid'
@@ -201,9 +213,18 @@ export interface AuditResult {
   categories?: Record<string, { detail: string; total: number }>
   items?: AuditItem[]
   proof_files?: string[]
+  source_kind?: 'assistant_standard' | 'ordinary'
+  source_version?: string
+  audit_parser_version?: number
+  template_version?: string
+  file_fingerprints?: Record<string, string>
+  submission_fingerprint?: string
 }
 
 export interface AuditItem {
+  record_id: string
+  source_confidence: 'standard' | 'position' | 'inferred' | 'manual'
+  fingerprint?: string
   category: string
   category_key: string
   category_label: string
@@ -223,7 +244,11 @@ export interface AuditItem {
     linked_b1_record?: string
     linked_b2_records?: string
     participation_resolution?: string
-    association_source?: '批注精确还原' | '旧文件保守推断' | ''
+    association_source?: '助手标准批注' | '普通表格唯一推断' | ''
+    catalog_note?: string
+    expected_b2_level?: string | null
+    level_policy?: 'explicit' | 'proof_required' | 'unknown'
+    guidance_catalog_version?: string
   } | null
 }
 

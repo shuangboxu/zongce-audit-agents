@@ -66,6 +66,23 @@ def _replace_validation(worksheet, formula: str, ranges: str) -> None:
         validation.add(cell_range)
 
 
+def _replace_validation_at(worksheet, anchor: str, formula: str, cell_range: str) -> None:
+    worksheet.data_validations.dataValidation = [
+        validation
+        for validation in worksheet.data_validations.dataValidation
+        if anchor not in validation.sqref
+    ]
+    validation = DataValidation(type="list", formula1=formula, allow_blank=False)
+    validation.error = "请从下拉选项中选择。"
+    validation.errorTitle = "选项无效"
+    validation.prompt = "请选择表格规定的选项。"
+    validation.promptTitle = "填写提示"
+    validation.showErrorMessage = True
+    validation.showInputMessage = True
+    worksheet.add_data_validation(validation)
+    validation.add(cell_range)
+
+
 def finalize_table1() -> None:
     path = RESOURCE_DIR / "table1.xlsx"
     schema = json.loads((RESOURCE_DIR / "schema.json").read_text(encoding="utf-8"))
@@ -116,6 +133,38 @@ def finalize_table2() -> None:
     path = RESOURCE_DIR / "table2.xlsx"
     workbook = load_workbook(path, data_only=False)
     worksheet = workbook["Sheet1"]
+    profile = workbook["Sheet3"]
+    class_last_row = max(
+        row for row in range(2, profile.max_row + 1)
+        if str(profile.cell(row, 1).value or "").strip()
+    )
+    major_last_row = max(
+        row for row in range(2, profile.max_row + 1)
+        if str(profile.cell(row, 3).value or "").strip()
+    )
+    data_last_row = worksheet.max_row
+    _replace_validation_at(worksheet, "E4", "Sheet3!$A$1", f"E4:E{data_last_row}")
+    _replace_validation_at(
+        worksheet,
+        "F4",
+        f"Sheet3!$A$2:$A${class_last_row}",
+        f"F4:F{data_last_row}",
+    )
+    _replace_validation_at(
+        worksheet,
+        "H4",
+        f"Sheet3!$C$2:$C${major_last_row}",
+        f"H4:H{data_last_row}",
+    )
+    worksheet.data_validations.dataValidation = [
+        validation
+        for validation in worksheet.data_validations.dataValidation
+        if "G4" not in validation.sqref
+    ]
+    for row in range(4, data_last_row + 1):
+        worksheet.cell(row, 7).value = (
+            f'=IFERROR(VLOOKUP(F{row},Sheet3!$A$2:$B${class_last_row},2,FALSE),"")'
+        )
     worksheet["V4"] = "=SUM(O4,Q4,S4,U4)"
     worksheet.sheet_view.topLeftCell = "A1"
     worksheet.sheet_view.selection = [Selection(activeCell="A1", sqref="A1")]

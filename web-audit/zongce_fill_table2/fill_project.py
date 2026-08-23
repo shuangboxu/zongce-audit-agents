@@ -9,6 +9,7 @@ from typing import Any
 
 from openpyxl import load_workbook
 from openpyxl.comments import Comment
+from openpyxl.packaging.custom import StringProperty
 from openpyxl.workbook.properties import CalcProperties
 
 from zongce_audit.normalization import comparable_text, normalize_text
@@ -19,6 +20,11 @@ from .workbook_protection import ensure_profile_data_validations, protect_table1
 
 
 PROJECT_SCHEMA_VERSION = 1
+ASSISTANT_RECORD_FORMAT_VERSION = "1"
+ASSISTANT_RECORD_COMMENT_HEADER = "[综测填写助手记录]"
+ASSISTANT_RECORD_COMMENT_AUTHOR = "综测表格填写助手"
+ASSISTANT_FORMAT_PROPERTY = "ZongceFillAssistantFormat"
+ASSISTANT_PROJECT_PROPERTY = "ZongceFillAssistantProject"
 STUDENT_ID_PATTERN = re.compile(r"\d{6,20}")
 MONTH_PATTERN = re.compile(r"(?:19|20)\d{2}-(?:0[1-9]|1[0-2])")
 
@@ -459,16 +465,20 @@ def _excel_month(value: str) -> datetime:
     return datetime.strptime(value, "%Y-%m")
 
 
-def _event_record_numbers(project: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
-    b1_numbers = {
-        str(entry.get("id")): f"B1-{index}"
-        for index, entry in enumerate(project.get("entries", {}).get("b1", []), start=1)
-    }
-    b2_numbers = {
-        str(entry.get("id")): f"B2-{index}"
-        for index, entry in enumerate(project.get("entries", {}).get("b2", []), start=1)
-    }
-    return b1_numbers, b2_numbers
+def _record_numbers(project: dict[str, Any]) -> dict[tuple[str, str], str]:
+    entries = project.get("entries", {})
+    numbers: dict[tuple[str, str], str] = {}
+    b2_index = 0
+    for category_key in ("b1", "b2", "academic", "c1", "c2", "c3", "c4"):
+        for index, entry in enumerate(entries.get(category_key, []), start=1):
+            entry_id = str(entry.get("id", ""))
+            if category_key in {"b2", "academic"}:
+                b2_index += 1
+                number = f"B2-{b2_index}"
+            else:
+                number = f"{category_key.upper()}-{index}"
+            numbers[(category_key, entry_id)] = number
+    return numbers
 
 
 def _link_group_id(project_id: str, b1_id: str, b2_ids: list[str]) -> str:
@@ -476,11 +486,11 @@ def _link_group_id(project_id: str, b1_id: str, b2_ids: list[str]) -> str:
     return f"关联组-{hashlib.sha256(source.encode('utf-8')).hexdigest()[:12]}"
 
 
-def _event_comments(project: dict[str, Any]) -> dict[tuple[str, str], str]:
+def _record_comments(project: dict[str, Any]) -> dict[tuple[str, str], str]:
     entries = project.get("entries", {})
     b1_entries = entries.get("b1", [])
     b2_entries = entries.get("b2", [])
-    b1_numbers, b2_numbers = _event_record_numbers(project)
+    record_numbers = _record_numbers(project)
     linked_b2: dict[str, list[dict[str, Any]]] = {str(entry.get("id")): [] for entry in b1_entries}
     for entry in b2_entries:
         linked_id = str(entry.get("linked_b1_id", ""))
@@ -489,48 +499,76 @@ def _event_comments(project: dict[str, Any]) -> dict[tuple[str, str], str]:
 
     comments: dict[tuple[str, str], str] = {}
     project_id = str(project.get("project_id", ""))
+    app_version = _text(project.get("app_version"), 40) or "未记录"
     catalog_version = _text(project.get("catalog_version"), 100) or "未记录"
-    for category_key, category_entries in (("b1", b1_entries), ("b2", b2_entries)):
-        for entry in category_entries:
+    for category_key in ("b1", "b2", "academic", "c1", "c2", "c3", "c4"):
+        for entry in entries.get(category_key, []):
             entry_id = str(entry.get("id", ""))
+            record_number = record_numbers.get((category_key, entry_id), "未记录")
+            lines = [
+                ASSISTANT_RECORD_COMMENT_HEADER,
+                f"格式版本：{ASSISTANT_RECORD_FORMAT_VERSION}",
+                f"生成版本：{app_version}",
+                f"项目编号：{project_id or '未记录'}",
+                f"记录ID：{entry_id or '未记录'}",
+                f"记录编号：{record_number}",
+                f"类别：{category_key}",
+            ]
             catalog_name = _text(entry.get("catalog_event_name"), 240)
             unlisted = bool(entry.get("unlisted_event_acknowledged")) and not entry.get("catalog_event_id")
-            if not catalog_name and not unlisted:
-                continue
-            status = "未收录，已确认申请新增" if unlisted else "已匹配赛事名单"
-            corresponding = catalog_name or "未关联《睿信书院B类综测赛事名单》"
-            record_number = b1_numbers.get(entry_id) if category_key == "b1" else b2_numbers.get(entry_id)
-            linked_id = entry_id if category_key == "b1" else str(entry.get("linked_b1_id", ""))
-            related_b2 = linked_b2.get(linked_id, [])
-            related_b2_ids = [str(item.get("id", "")) for item in related_b2]
-            group_id = _link_group_id(project_id, linked_id, related_b2_ids or ([entry_id] if category_key == "b2" else []))
-            if category_key == "b1":
-                linked_b1_record = record_number or "未记录"
-                linked_b2_records = "、".join(b2_numbers.get(item_id, "") for item_id in related_b2_ids if b2_numbers.get(item_id)) or "无"
-                participation_resolution = "本学年B1参与记录"
-            else:
-                linked_b1_record = b1_numbers.get(linked_id, "") or "无"
-                linked_b2_records = record_number or "未记录"
-                resolution = str(entry.get("b1_resolution", ""))
-                participation_resolution = {
-                    "create": "本学年已同步创建并关联B1",
-                    "linked": "本学年已关联已有B1",
-                    "previous_year": "参与分已在往年计入",
-                    "keep": "已确认暂不关联B1",
-                }.get(resolution, "未记录")
-            comments[(category_key, entry_id)] = (
-                "[综测赛事对应关系]\n"
-                f"记录编号：{record_number or '未记录'}\n"
-                f"关联组编号：{group_id}\n"
-                f"关联B1记录：{linked_b1_record}\n"
-                f"关联B2记录：{linked_b2_records}\n"
-                f"B1参与处理：{participation_resolution}\n"
-                f"赛事名单状态：{status}\n"
-                f"对应名单赛事编号：{_text(entry.get('catalog_event_id'), 100) or '未记录'}\n"
-                f"对应名单赛事：{corresponding}\n"
-                f"赛事名单版本：{catalog_version}"
-            )
+            if category_key in {"b1", "b2", "c3"} and (catalog_name or unlisted):
+                status = "未收录，已确认申请新增" if unlisted else "已匹配赛事名单"
+                corresponding = catalog_name or "未关联《睿信书院B类综测赛事名单》"
+                if category_key in {"b1", "b2"}:
+                    linked_id = entry_id if category_key == "b1" else str(entry.get("linked_b1_id", ""))
+                    related_b2 = linked_b2.get(linked_id, [])
+                    related_b2_ids = [str(item.get("id", "")) for item in related_b2]
+                    group_id = _link_group_id(project_id, linked_id, related_b2_ids or ([entry_id] if category_key == "b2" else []))
+                    if category_key == "b1":
+                        linked_b1_record = record_number
+                        linked_b2_records = "、".join(
+                            record_numbers.get(("b2", item_id), "")
+                            for item_id in related_b2_ids
+                            if record_numbers.get(("b2", item_id))
+                        ) or "无"
+                        participation_resolution = "本学年B1参与记录"
+                    else:
+                        linked_b1_record = record_numbers.get(("b1", linked_id), "") or "无"
+                        linked_b2_records = record_number
+                        participation_resolution = {
+                            "create": "本学年已同步创建并关联B1",
+                            "linked": "本学年已关联已有B1",
+                            "previous_year": "参与分已在往年计入",
+                            "keep": "已确认暂不关联B1",
+                        }.get(str(entry.get("b1_resolution", "")), "未记录")
+                    lines.extend([
+                        f"关联组编号：{group_id}",
+                        f"关联B1记录：{linked_b1_record}",
+                        f"关联B2记录：{linked_b2_records}",
+                        f"B1参与处理：{participation_resolution}",
+                    ])
+                lines.extend([
+                    f"赛事名单状态：{status}",
+                    f"对应名单赛事编号：{_text(entry.get('catalog_event_id'), 100) or '未记录'}",
+                    f"对应名单赛事：{corresponding}",
+                    f"赛事名单版本：{catalog_version}",
+                ])
+            comments[(category_key, entry_id)] = "\n".join(lines)
     return comments
+
+
+def _comment_field_key(category: dict[str, Any]) -> str:
+    fields = list(category.get("fields", []))
+    event_field = next((field for field in fields if field.get("event_name")), None)
+    preferred = next((field for field in fields if field.get("key") in {"name", "organization", "activity"}), None)
+    selected = event_field or preferred or (fields[0] if fields else None)
+    return str(selected.get("key", "")) if selected else ""
+
+
+def _set_custom_property(workbook: Any, name: str, value: str) -> None:
+    if name in workbook.custom_doc_props.names:
+        del workbook.custom_doc_props[name]
+    workbook.custom_doc_props.append(StringProperty(name=name, value=value))
 
 
 def fill_table1_from_project(
@@ -557,16 +595,19 @@ def fill_table1_from_project(
         worksheet[str(cell)] = profile_values.get(key, "")
 
     categories = _category_map(schema)
-    event_comments = _event_comments(project)
+    record_comments = _record_comments(project)
+    _set_custom_property(workbook, ASSISTANT_FORMAT_PROPERTY, ASSISTANT_RECORD_FORMAT_VERSION)
+    _set_custom_property(workbook, ASSISTANT_PROJECT_PROPERTY, str(project.get("project_id", "")))
     for category_key, category in categories.items():
         start_row = int(category["start_row"])
         capacity = int(category["capacity"])
         fields = _field_map(category)
+        comment_field_key = _comment_field_key(category)
         for row in range(start_row, start_row + capacity):
             for field in fields.values():
                 target = worksheet.cell(row, int(field["column"]))
                 target.value = None
-                if field.get("event_name") and category_key in {"b1", "b2"}:
+                if field.get("key") == comment_field_key:
                     target.comment = None
         for index, entry in enumerate(project["entries"][category_key]):
             row = start_row + index
@@ -579,13 +620,13 @@ def fill_table1_from_project(
                     target.number_format = "yyyy-mm"
                 else:
                     worksheet.cell(row, int(field["column"])).value = value
-                if field.get("event_name") and category_key in {"b1", "b2"}:
+                if field_key == comment_field_key:
                     target = worksheet.cell(row, int(field["column"]))
-                    comment_text = event_comments.get((category_key, str(entry.get("id", ""))))
+                    comment_text = record_comments.get((category_key, str(entry.get("id", ""))))
                     if comment_text:
                         target.comment = Comment(
                             comment_text,
-                            "综测表格填写助手",
+                            ASSISTANT_RECORD_COMMENT_AUTHOR,
                         )
 
     if workbook.calculation is None:

@@ -104,8 +104,16 @@ export function refreshValidationStatus(schema: AssistantSchema, project: FillPr
   }
 }
 
-function normalizedEventName(value: string): string {
+export function normalizedEventName(value: string): string {
   return value.normalize('NFKC').toLowerCase().replace(/\s+/g, '').replace(/[，,。.;；:：·•—\-_/()\[\]{}<>《》“”"'、！!？?]/g, '')
+}
+
+function compactEventName(value: string): string {
+  return normalizedEventName(value)
+    .replace(/^(?:19|20)\d{2}年?/, '')
+    .replace(/^第[0-9一二三四五六七八九十百零〇两]+届/, '')
+    .replace(/(?:国际级|国家级|省部级|学校级|校级|院级)$/, '')
+    .replace(/(?:一等奖|二等奖|三等奖|优秀奖|优秀|参与)$/, '')
 }
 
 function bigrams(value: string): Set<string> {
@@ -115,25 +123,70 @@ function bigrams(value: string): Set<string> {
 }
 
 export function eventMatches(query: string, events: CatalogEvent[], limit = 5): CatalogEvent[] {
-  const key = normalizedEventName(query)
-  if (!key) return []
-  const exact = events.find((event) => normalizedEventName(event.canonical_name) === key)
+  const exact = exactEvent(query, events)
   if (exact) return [exact]
-  const queryGrams = bigrams(key)
-  return events.map((event) => {
-    const candidate = normalizedEventName(event.canonical_name)
-    const candidateGrams = bigrams(candidate)
-    const intersection = [...queryGrams].filter((gram) => candidateGrams.has(gram)).length
-    const score = key.includes(candidate) || candidate.includes(key)
-      ? 0.9 + Math.min(key.length, candidate.length) / Math.max(key.length, candidate.length) * 0.09
-      : queryGrams.size + candidateGrams.size ? 2 * intersection / (queryGrams.size + candidateGrams.size) : 0
-    return { event, score }
-  }).filter((item) => item.score >= 0.28).sort((left, right) => right.score - left.score).slice(0, limit).map((item) => item.event)
+  return rankEventMatches(query, events, limit).filter((item) => item.score >= 0.28).map((item) => item.event)
 }
 
 export function exactEvent(name: string, events: CatalogEvent[]): CatalogEvent | null {
   const key = normalizedEventName(name)
   return events.find((event) => normalizedEventName(event.canonical_name) === key) || null
+}
+
+const DOMAIN_TOKENS = ['数学', '化学', '物理', '英语', '翻译', '写作', '演讲', '词汇', '计算机', '机器人', '人工智能', '机械', '交通', '生物', '医学', '商业', '体育']
+const BRAND_TOKENS = ['国才杯', '词达人杯', '英语世界杯', 'catti杯', '21世纪杯', '高教社杯', '普译奖', '批改网杯', '海洋杯', '世纪杯']
+
+function longestCommonSubsequence(left: string, right: string): number {
+  const previous = new Array<number>(right.length + 1).fill(0)
+  for (let leftIndex = 1; leftIndex <= left.length; leftIndex += 1) {
+    let diagonal = 0
+    for (let rightIndex = 1; rightIndex <= right.length; rightIndex += 1) {
+      const above = previous[rightIndex]
+      previous[rightIndex] = left[leftIndex - 1] === right[rightIndex - 1]
+        ? diagonal + 1 : Math.max(previous[rightIndex], previous[rightIndex - 1])
+      diagonal = above
+    }
+  }
+  return previous[right.length]
+}
+
+function catalogScore(query: string, candidateName: string): number {
+  const key = compactEventName(query)
+  const candidate = compactEventName(candidateName)
+  if (!key || !candidate) return 0
+  if (key === candidate) return 1
+  let score = 0
+  if (Math.min(key.length, candidate.length) >= 5 && (key.includes(candidate) || candidate.includes(key))) {
+    score = 0.9 + 0.08 * Math.min(key.length, candidate.length) / Math.max(key.length, candidate.length)
+  } else {
+    const keyGrams = bigrams(key)
+    const candidateGrams = bigrams(candidate)
+    const union = new Set([...keyGrams, ...candidateGrams])
+    const jaccard = union.size ? [...keyGrams].filter((gram) => candidateGrams.has(gram)).length / union.size : 0
+    const sequence = 2 * longestCommonSubsequence(key, candidate) / (key.length + candidate.length)
+    score = 0.68 * sequence + 0.32 * jaccard
+  }
+  const queryDomains = DOMAIN_TOKENS.filter((token) => key.includes(token))
+  const candidateDomains = DOMAIN_TOKENS.filter((token) => candidate.includes(token))
+  if (queryDomains.length && candidateDomains.length && !queryDomains.some((token) => candidateDomains.includes(token))) score -= 0.28
+  const queryBrands = BRAND_TOKENS.filter((token) => key.includes(token))
+  const candidateBrands = BRAND_TOKENS.filter((token) => candidate.includes(token))
+  if (queryBrands.length && candidateBrands.length && !queryBrands.some((token) => candidateBrands.includes(token))) score -= 0.32
+  return Math.max(0, Math.min(1, score))
+}
+
+export interface RankedEventMatch {
+  event: CatalogEvent
+  score: number
+}
+
+export function rankEventMatches(query: string, events: CatalogEvent[], limit = 5): RankedEventMatch[] {
+  if (!compactEventName(query)) return []
+  return events
+    .map((event) => ({ event, score: Math.round(catalogScore(query, event.canonical_name) * 10000) / 10000 }))
+    .filter((item) => item.score > 0)
+    .sort((left, right) => right.score - left.score || left.event.display_name.localeCompare(right.event.display_name, 'zh-CN'))
+    .slice(0, limit)
 }
 
 export interface B1LinkCandidate {

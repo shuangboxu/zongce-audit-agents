@@ -7,7 +7,6 @@ import type { AssistantManifest, AssistantSchema, CatalogEvent, CategoryKey, Fil
 import {
   chooseProjectDirectory,
   createProject,
-  downloadJson,
   ensureWritePermission,
   forgetRememberedDirectory,
   loadProject,
@@ -395,13 +394,6 @@ async function openDirectory(handle?: FileSystemDirectoryHandle | null, requestP
   }
 }
 
-function exportProject() {
-  if (project.value && schema.value) {
-    refreshValidationStatus(schema.value, project.value)
-    downloadJson(project.value, schema.value.project_filename)
-  }
-}
-
 async function closeProject() {
   if (mode.value === 'fallback' && project.value && !window.confirm('临时模式的数据只有导出JSON后才能恢复。仍要返回吗？')) return
   if (saving.value) return
@@ -518,7 +510,7 @@ function stepMeta(key: StepKey): string {
 </script>
 
 <template>
-  <div class="fill-assistant">
+  <div class="fill-assistant" :class="{ 'category-mode': currentCategory }">
     <div v-if="loading" class="assistant-loading">正在加载填写规则和模板版本…</div>
     <div v-else-if="!project" class="assistant-landing">
       <div class="landing-copy"><p class="eyebrow">综测表格填写助手</p><h1>从项目开始，而不是从空白 Excel 开始</h1><p>填写进度和证明材料长期保存在你选择的电脑文件夹。关闭网页或浏览器后，重新选择同一文件夹即可继续。</p></div>
@@ -560,7 +552,7 @@ function stepMeta(key: StepKey): string {
     <template v-else-if="effectiveSchema">
       <header class="project-bar">
         <div><button class="back-link" type="button" :disabled="saving" @click="closeProject">← 退出当前项目</button><strong>{{ project.student.name || '未命名项目' }}<span v-if="project.student.student_id"> · {{ project.student.student_id }}</span></strong><small>{{ directory?.name || '临时项目' }} · {{ workspaceLabel(mode) }}</small></div>
-        <div class="save-tools"><span :class="{ saving }">{{ saveState }}</span><button v-if="mode === 'folder'" class="secondary-action" type="button" :disabled="saving" @click="beginTemplateChange">更换模板</button><button class="secondary-action" type="button" @click="exportProject">导出项目JSON</button><button v-if="mode === 'folder'" class="secondary-action" type="button" @click="saveNow">立即保存</button></div>
+        <div class="save-tools"><span :class="{ saving }">{{ saveState }}</span><button v-if="mode === 'folder'" class="secondary-action" type="button" :disabled="saving" @click="beginTemplateChange">更换模板</button></div>
       </header>
       <div v-if="recovered" class="recovery-banner">主进度文件校验失败，已从本地备份恢复并重写主文件。</div>
       <div v-if="notice" class="recovery-banner material-change-banner"><span>{{ notice }}</span><button v-if="materialIssues.length" type="button" @click="showMaterialRecovery = !showMaterialRecovery">{{ showMaterialRecovery ? '收起处理' : '处理材料变化' }}</button></div>
@@ -626,7 +618,7 @@ function stepMeta(key: StepKey): string {
             <div class="profile-next"><button type="button" @click="active = 'b1'">继续填写 B1 →</button></div>
           </section>
           <CategoryEditor v-else-if="currentCategory" :category="currentCategory" :categories="effectiveSchema.categories" :project="project" :events="events" :directory="directory" :focus-request="focusRequest" @changed="handleChanged" @error="handleError" />
-          <GenerationPanel v-else-if="active === 'generate'" :schema="effectiveSchema" :project="project" :directory="directory" :mode="mode" @changed="handleChanged" @error="handleError" @navigate="navigateToProblem" @change-template="beginTemplateChange" />
+          <GenerationPanel v-else-if="active === 'generate'" :schema="effectiveSchema" :project="project" :events="events" :directory="directory" :mode="mode" @changed="handleChanged" @error="handleError" @navigate="navigateToProblem" @change-template="beginTemplateChange" />
         </main>
       </div>
     </template>

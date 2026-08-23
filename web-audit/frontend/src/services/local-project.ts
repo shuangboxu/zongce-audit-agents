@@ -159,6 +159,9 @@ export function migrateProjectPayload(raw: unknown): FillProject | null {
         ? { linked_proofs_initialized: item.linked_proofs_initialized } : {}),
       ...(item.excluded_from_scoring ? { excluded_from_scoring: true } : {}),
       ...(item.validation_status ? { validation_status: item.validation_status as FillProject['entries']['b1'][number]['validation_status'] } : {}),
+      ...(item.catalog_review && typeof item.catalog_review === 'object'
+        ? { catalog_review: cloneJson(item.catalog_review) as NonNullable<FillProject['entries']['b1'][number]['catalog_review']> }
+        : {}),
     }))]
   })) as FillProject['entries']
   const now = new Date().toISOString()

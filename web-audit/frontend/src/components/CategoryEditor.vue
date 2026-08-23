@@ -25,6 +25,8 @@ const b1StartTarget = ref('')
 const showBlankB2Warning = ref(false)
 const proofHashSnapshot = ref<string[]>([])
 const initializingLinkedProofs = ref(false)
+const entryListElement = ref<HTMLElement | null>(null)
+const entryEditorElement = ref<HTMLElement | null>(null)
 
 const entries = computed(() => props.project.entries[props.category.key])
 const b1Entries = computed(() => props.project.entries.b1)
@@ -69,12 +71,15 @@ watch(
 watch(entries, () => {
   if (!entries.value.some((item) => item.id === selectedId.value)) selectedId.value = entries.value[0]?.id || ''
 }, { deep: false })
-watch(selectedId, () => {
+watch(selectedId, async () => {
   catalogQuery.value = ''
   catalogEditing.value = false
   showUnlistedPrompt.value = false
   showB1Choices.value = false
   proofHashSnapshot.value = selected.value?.proofs.map((proof) => proof.sha256) || []
+  await nextTick()
+  entryEditorElement.value?.scrollTo?.({ top: 0 })
+  entryListElement.value?.querySelector<HTMLElement>('button.active')?.scrollIntoView?.({ block: 'nearest' })
 }, { immediate: true })
 watch(() => props.focusRequest?.token, async () => {
   const path = props.focusRequest?.path || ''
@@ -647,14 +652,14 @@ function c1Maximum(): number | null {
     </section>
     <div v-if="!entries.length" class="empty-category"><strong>{{ category.key === 'b2' && b1StartEntries.length ? '也可以新增空白B2' : '本类暂无项目' }}</strong><span>{{ category.key === 'b2' && b1StartEntries.length ? '仅在往年已计参与分等特殊情况下使用，稍后仍可手动关联。' : '有内容时再新增，不需要为没有参与的类别创建空行。' }}</span><button :class="{ 'secondary-action': category.key === 'b2' && b1StartEntries.length }" type="button" @click="addEntry">{{ category.key === 'b2' ? '新增空白B2' : '新增第一项' }}</button></div>
     <div v-else class="entry-layout">
-      <aside class="entry-list" aria-label="项目列表">
+      <aside ref="entryListElement" class="entry-list" aria-label="项目列表">
         <button v-for="(entry, index) in entries" :key="entry.id" type="button" :class="{ active: selected?.id === entry.id }" @click="selectedId = entry.id">
           <span>{{ category.key === 'academic' ? 'B2' : category.short_label.replace('赛事', '') }}-{{ index + 1 }}</span>
           <strong>{{ entry.values.name || entry.values.organization || '未命名项目' }}</strong>
           <small>{{ entryState(index) }} · {{ entryScore(category, entry).toFixed(1) }} 分 · {{ entry.proofs.length }} 份材料</small>
         </button>
       </aside>
-      <div v-if="selected" class="entry-editor">
+      <div v-if="selected" ref="entryEditorElement" class="entry-editor">
         <div class="entry-tools">
           <span>第 {{ selectedIndex + 1 }} 项</span>
           <button class="text-action" type="button" :disabled="selectedIndex <= 0" @click="moveEntry(-1)">上移</button>
