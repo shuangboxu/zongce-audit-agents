@@ -20,7 +20,7 @@ from ..core.errors import ApiError
 
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
-DOCUMENT_SUFFIXES = {".pdf", ".doc", ".docx"}
+DOCUMENT_SUFFIXES = {".pdf", ".doc", ".docx", ".xls", ".xlsx"}
 MAX_IMAGE_PIXELS = 50_000_000
 MAX_DOCUMENT_PAGES = 60
 MAX_CANDIDATES = 10
@@ -214,10 +214,10 @@ def locate_image(upload: FileStorage, name: str, student_id: str, config: dict) 
     return {"method": "ocr", "width": width, "height": height, "candidates": candidates, "retention": "deleted"}
 
 
-def _convert_word_to_pdf(source: Path, workspace: Path, config: dict) -> Path:
+def _convert_office_to_pdf(source: Path, workspace: Path, config: dict) -> Path:
     executable = _resolve_libreoffice(str(config.get("LIBREOFFICE_PATH") or "") or None)
     if executable is None:
-        raise ApiError(503, "DOCUMENT_CONVERTER_UNAVAILABLE", "服务器暂时无法转换Word文档。")
+        raise ApiError(503, "DOCUMENT_CONVERTER_UNAVAILABLE", "服务器暂时无法转换Word或Excel文档。")
     output = workspace / "converted"
     profile = workspace / "profile"
     output.mkdir()
@@ -234,7 +234,7 @@ def _convert_word_to_pdf(source: Path, workspace: Path, config: dict) -> Path:
         raise ApiError(503, "DOCUMENT_CONVERTER_UNAVAILABLE", "服务器暂时无法转换Word文档。") from exc
     result = output / f"{source.stem}.pdf"
     if completed.returncode != 0 or not result.is_file():
-        raise ApiError(422, "INVALID_DOCUMENT", "Word文档无法转换为可读页面。")
+        raise ApiError(422, "INVALID_DOCUMENT", "Word或Excel文档无法转换为可读页面。")
     return result
 
 
@@ -293,7 +293,8 @@ def analyze_document(upload: FileStorage, name: str, student_id: str, config: di
     with tempfile.TemporaryDirectory(prefix="assistant_proof_document_") as temporary:
         workspace = Path(temporary)
         source = _save_upload(upload, workspace, DOCUMENT_SUFFIXES, int(config["MAX_UPLOAD_BYTES"]))
-        pdf_path = source if source.suffix == ".pdf" else _convert_word_to_pdf(source, workspace, config)
+        # Word 与 Excel 都先由隔离的 LibreOffice 进程生成临时 PDF，原始证明材料不会被修改。
+        pdf_path = source if source.suffix == ".pdf" else _convert_office_to_pdf(source, workspace, config)
         text_layer, page_count, candidates = _document_candidates(pdf_path, targets)
         ocr_available = bool(config.get("PDF_OCR_ENABLED", False)) and source.suffix == ".pdf" and not text_layer
     return {

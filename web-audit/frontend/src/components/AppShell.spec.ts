@@ -18,6 +18,7 @@ async function mountShell(path = '/leader/audit') {
       { path: '/leader', component: { template: '<div />' } },
       { path: '/leader/audit', component: { template: '<div />' } },
       { path: '/counselor', component: { template: '<div />' } },
+      { path: '/counselor/audit', component: { template: '<div />' } },
     ],
   })
   await router.push(path)
@@ -54,5 +55,19 @@ describe('app navigation drawer', () => {
     await wrapper.findAll('.app-side-nav a')[1].trigger('click')
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.app-navigation').exists()).toBe(false)
+  })
+
+  it('shows separate counselor audit and table2 merge entries with one active item', async () => {
+    const wrapper = await mountShell('/counselor/audit')
+    await wrapper.get('.app-menu-button').trigger('click')
+
+    const links = wrapper.findAll('.app-side-nav a')
+    expect(links.map((link) => link.text())).toEqual(expect.arrayContaining([
+      expect.stringContaining('辅导员审核'),
+      expect.stringContaining('多班表2合并'),
+    ]))
+    const active = wrapper.findAll('.app-side-nav a.active')
+    expect(active).toHaveLength(1)
+    expect(active[0].text()).toContain('辅导员审核')
   })
 })

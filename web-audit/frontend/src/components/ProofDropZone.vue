@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { FillProject, ProjectEntry, ProofLocationCandidate, ProofOcrJob, ProofReference } from '../types/assistant'
 import { analyzeProofDocument, cancelProofDocumentOcr, enqueueProofDocumentOcr, getProofDocumentOcr, locateProofImage } from '../api/assistant-api'
-import { addProofFiles, moveProof, overwriteProofImage, proofFile, removeProof, replaceProofFile, reuseProofFiles } from '../services/proof-manager'
+import { addProofFiles, moveProof, overwriteProofImage, proofFile, removeProof, replaceProofFile } from '../services/proof-manager'
 import ProofMarker from './ProofMarker.vue'
 
 const props = defineProps<{
@@ -14,8 +14,6 @@ const emit = defineEmits<{ changed: []; error: [message: string] }>()
 const dragging = ref(false)
 const busy = ref(false)
 const previews = ref<Record<string, string>>({})
-const reuseTargetIds = ref<string[]>([])
-const reuseMessage = ref('')
 const markingMessage = ref('')
 const ocrOffer = ref<{
   item: ProofReference
@@ -35,20 +33,6 @@ const marking = ref<{
   method?: 'ocr' | 'document_text'
 } | null>(null)
 const selectedCandidate = computed(() => marking.value?.candidates[marking.value.selected] || null)
-const reuseTargets = computed(() => {
-  const labels: Record<string, string> = {
-    b1: 'B1', b2: 'B2赛事', academic: 'B2学术', c1: 'C1', c2: 'C2', c3: 'C3', c4: 'C4',
-  }
-  const sourceHashes = new Set(props.entry.proofs.map((proof) => proof.sha256).filter(Boolean))
-  return Object.entries(props.project.entries).flatMap(([category, entries]) => entries
-    .filter((entry) => entry.id !== props.entry.id && !entry.excluded_from_scoring)
-    .map((entry, index) => ({
-      entry,
-      label: `${labels[category] || category.toUpperCase()}-${index + 1}`,
-      name: String(entry.values.name || entry.values.organization || '未命名项目'),
-    })))
-    .filter((target) => ![...sourceHashes].every((hash) => target.entry.proofs.some((proof) => proof.sha256 === hash)))
-})
 
 function releasePreviews() {
   Object.values(previews.value).forEach((url) => URL.revokeObjectURL(url))
@@ -82,8 +66,6 @@ function abandonOcrJob() {
 
 watch(() => props.entry.id, () => {
   abandonOcrJob()
-  reuseTargetIds.value = []
-  reuseMessage.value = ''
   marking.value = null
   markingMessage.value = ''
 })
@@ -158,30 +140,6 @@ async function move(item: ProofReference, direction: -1 | 1) {
   } finally { busy.value = false }
 }
 
-async function reuseToSelected() {
-  if (!props.directory || !reuseTargetIds.value.length || !props.entry.proofs.length) return
-  const selected = new Set(reuseTargetIds.value)
-  const targets = reuseTargets.value.filter((target) => selected.has(target.entry.id))
-  const sourceProofs = [...props.entry.proofs]
-  busy.value = true
-  reuseMessage.value = ''
-  try {
-    let copied = 0
-    for (const target of targets) {
-      copied += await reuseProofFiles(props.directory, props.project, props.entry, target.entry, sourceProofs)
-    }
-    reuseTargetIds.value = []
-    reuseMessage.value = copied
-      ? `已将 ${copied} 份材料复用到 ${targets.length} 个项目，并自动规范命名。`
-      : '所选项目已包含相同材料。'
-    emit('changed')
-  } catch (error) {
-    emit('error', error instanceof Error ? error.message : '材料复用失败。')
-  } finally {
-    busy.value = false
-  }
-}
-
 function readableSize(size: number): string {
   return size < 1024 * 1024 ? `${Math.ceil(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`
 }
@@ -191,7 +149,7 @@ function isImage(item: ProofReference): boolean {
 }
 
 function isDocument(item: ProofReference): boolean {
-  return /\.(pdf|doc|docx)$/i.test(item.name)
+  return /\.(pdf|doc|docx|xls|xlsx)$/i.test(item.name)
 }
 
 function markerOutputType(item: ProofReference): 'image/png' | 'image/jpeg' | 'image/webp' {
@@ -214,7 +172,7 @@ function documentNotFoundMessage(item: ProofReference, hasTextLayer: boolean, oc
     const action = ocrAvailable ? '可以选择下方页码范围进行OCR查找。' : `服务器当前无法对该PDF执行OCR，请自行查找${targets}所在位置。`
     return `检测到 ${item.name} 没有可搜索的文字层，属于纯图片或扫描型 PDF。${action}`
   }
-  return `检测到 ${item.name} 没有可搜索的文字层，可能是仅包含图片的文档。请自行查找${targets}所在位置。`
+  return `检测到 ${item.name} 没有可搜索的文字层，可能是仅包含图片的文档或工作表。请自行查找${targets}所在位置。`
 }
 
 function manualMark(item: ProofReference) {
@@ -412,15 +370,6 @@ async function saveMark(payload: { blob: Blob; box: [number, number, number, num
       <span>{{ busy ? '正在写入本地…' : '拖入材料，或点击选择文件' }}</span>
       <small>文件立即写入“证明材料”目录，并按当前项目顺序规范命名</small>
     </label>
-    <details v-if="entry.proofs.length && reuseTargets.length && directory" class="proof-batch-reuse">
-      <summary>将本项材料复用到其他项目</summary>
-      <p>只需上传一次；勾选多个目标后，系统会复制材料并按各项目编号规范命名。</p>
-      <div class="proof-reuse-targets">
-        <label v-for="target in reuseTargets" :key="target.entry.id"><input v-model="reuseTargetIds" type="checkbox" :value="target.entry.id" :disabled="busy"><span><strong>{{ target.label }}</strong><small>{{ target.name }}</small></span></label>
-      </div>
-      <button type="button" :disabled="busy || !reuseTargetIds.length" @click="reuseToSelected">复用到所选项目</button>
-    </details>
-    <p v-if="reuseMessage" class="proof-reuse-message" role="status">{{ reuseMessage }}</p>
     <div v-if="entry.proofs.length" class="proof-list">
       <article v-for="(item, index) in entry.proofs" :key="item.name" class="proof-item">
         <a v-if="previews[item.name]" :href="previews[item.name]" target="_blank" rel="noreferrer" class="proof-preview">

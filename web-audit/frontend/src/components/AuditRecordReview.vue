@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { catalogFieldAdvice } from '../services/audit-catalog-guidance'
 import type { AuditReviewTarget, RecordAuditDecision } from '../types/audit-workspace'
 
 const props = defineProps<{
@@ -55,13 +56,6 @@ const proofEntries = computed(() => {
 const previousProofNames = computed(() => [...new Set(groupTargets.value.flatMap((target) => target.change?.proof_removed || []))])
 const decisionLabel = computed(() => ({ pending: '待审核', approved: '已通过', rejected: '已驳回' }[props.decision?.status || 'pending']))
 
-type CatalogLevelAdviceKind = 'mismatch' | 'matching' | 'proof' | 'unspecified' | 'unavailable'
-interface CatalogLevelAdvice {
-  kind: CatalogLevelAdviceKind
-  note: string
-  suggestion: string
-}
-
 function displayedItemFor(target: AuditReviewTarget) {
   return target.item || target.previous_item
 }
@@ -101,41 +95,8 @@ function previousFieldValue(target: AuditReviewTarget, fieldKey: string): string
   return target.change?.previous_item?.fields.find((field) => field.key === fieldKey)?.value
 }
 
-function canonicalLevel(value: string): string {
-  return value.trim() === '校级' ? '学校级' : value.trim()
-}
-
-function catalogLevelAdvice(target: AuditReviewTarget, fieldKey: string): CatalogLevelAdvice | null {
-  const item = displayedItemFor(target)
-  const reference = item?.event_reference
-  if (fieldKey !== 'level' || item?.category_key !== 'b2' || !reference) return null
-  if (reference.status !== 'matched') {
-    return { kind: 'unavailable', note: '', suggestion: '当前记录未关联名单赛事，无法自动校验级别。' }
-  }
-  const current = item.fields.find((field) => field.key === 'level')?.value || '未填写'
-  if (reference.level_policy === 'explicit' && reference.expected_b2_level) {
-    const matching = canonicalLevel(current) === canonicalLevel(reference.expected_b2_level)
-    return {
-      kind: matching ? 'matching' : 'mismatch',
-      note: reference.catalog_note || '',
-      suggestion: matching
-        ? `当前填写“${current}”，与名单建议一致。`
-        : `表中填写“${current}”，名单建议“${reference.expected_b2_level}”，请重点核对。`,
-    }
-  }
-  if (reference.level_policy === 'proof_required') {
-    return {
-      kind: 'proof', note: reference.catalog_note || '',
-      suggestion: '请以右侧奖状或证明材料中的实际级别为准。',
-    }
-  }
-  if (reference.level_policy === 'unknown') {
-    return {
-      kind: 'unspecified', note: reference.catalog_note || '',
-      suggestion: '名单未规定固定级别，请人工核对右侧证明材料。',
-    }
-  }
-  return null
+function catalogAdvice(target: AuditReviewTarget, fieldKey: string) {
+  return catalogFieldAdvice(displayedItemFor(target), fieldKey)
 }
 
 function isImageProof(name: string): boolean {
@@ -276,7 +237,7 @@ onBeforeUnmount(closePreview)
                 <tbody>
                   <tr v-for="field in displayedItemFor(recordTarget)?.fields || []" :key="field.key" :class="{ changed: fieldChanged(recordTarget, field.key), 'catalog-event-row': isEventNameField(recordTarget, field.key) }">
                     <th>{{ fieldLabel(recordTarget, field) }}</th>
-                    <td><del v-if="fieldChanged(recordTarget, field.key) && previousFieldValue(recordTarget, field.key) !== undefined">{{ previousFieldValue(recordTarget, field.key) || '未填写' }}</del><span>{{ fieldValue(recordTarget, field) }}</span><div v-if="catalogLevelAdvice(recordTarget, field.key)" :class="['catalog-level-advice', catalogLevelAdvice(recordTarget, field.key)?.kind]"><p v-if="catalogLevelAdvice(recordTarget, field.key)?.note"><b>名单备注</b><span>{{ catalogLevelAdvice(recordTarget, field.key)?.note }}</span></p><p><b>审核建议</b><span>{{ catalogLevelAdvice(recordTarget, field.key)?.suggestion }}</span></p></div></td>
+                    <td><del v-if="fieldChanged(recordTarget, field.key) && previousFieldValue(recordTarget, field.key) !== undefined">{{ previousFieldValue(recordTarget, field.key) || '未填写' }}</del><span>{{ fieldValue(recordTarget, field) }}</span><div v-if="catalogAdvice(recordTarget, field.key)" :class="['catalog-level-advice', catalogAdvice(recordTarget, field.key)?.kind]"><p v-if="catalogAdvice(recordTarget, field.key)?.note"><b>名单备注</b><span>{{ catalogAdvice(recordTarget, field.key)?.note }}</span></p><p><b>审核建议</b><span>{{ catalogAdvice(recordTarget, field.key)?.suggestion }}</span></p></div></td>
                   </tr>
                 </tbody>
               </table>

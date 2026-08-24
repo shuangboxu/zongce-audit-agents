@@ -42,12 +42,12 @@
 | 端点 | 用途 |
 | --- | --- |
 | `POST /api/v1/assistant/proofs/locate-image` | 对 JPG/PNG/WebP 图片执行中英文OCR，分别以完整姓名和完整学号返回归一化候选方框；学号不做相似匹配。 |
-| `POST /api/v1/assistant/proofs/analyze-document` | 对文字型 PDF 直接搜索文字层；Word 临时转为 PDF 后使用相同流程。扫描PDF返回页数、OCR是否可用及单次页数上限，不自动OCR。 |
+| `POST /api/v1/assistant/proofs/analyze-document` | 对文字型 PDF 直接搜索文字层；Word、Excel 临时转为 PDF 后使用相同流程。扫描PDF返回页数、OCR是否可用及单次页数上限，不自动OCR。 |
 | `POST /api/v1/assistant/proofs/ocr-document` | 用户为扫描PDF选择起始页和页数后创建短期OCR任务，返回 `202`、任务ID、排队位置和状态地址。 |
 | `GET /api/v1/assistant/proofs/ocr-jobs/{id}` | 返回 `queued`、`running`、`completed`、`failed` 或 `cancelled`，以及安全进度；完成时返回候选局部截图和方框。 |
 | `DELETE /api/v1/assistant/proofs/ocr-jobs/{id}` | 取消等待或运行中的OCR任务；等待中的原PDF立即删除，运行中的任务在页间停止。 |
 
-同步定位端点的表单字段均为 `proof_file`、`name` 和 `student_id`；姓名、学号至少一项有效。扫描PDF OCR另接收 `start_page` 和 `page_count`，页数不能超过部署配置。响应只包含 `target`、`box`、可选置信度/页码和局部截图，不返回全文OCR结果。同步文件在单请求随机临时目录中处理并在响应前删除；扫描PDF使用随机短期任务目录，原PDF在完成、失败或取消后立即删除，结果按TTL清理。图片方框由浏览器端经用户确认后烘焙并覆盖本地原图；Word/PDF原文件不修改，生成的带框 PNG 作为新材料保存。
+同步定位端点的表单字段均为 `proof_file`、`name` 和 `student_id`；姓名、学号至少一项有效。扫描PDF OCR另接收 `start_page` 和 `page_count`，页数不能超过部署配置。响应只包含 `target`、`box`、可选置信度/页码和局部截图，不返回全文OCR结果。同步文件在单请求随机临时目录中处理并在响应前删除；扫描PDF使用随机短期任务目录，原PDF在完成、失败或取消后立即删除，结果按TTL清理。图片方框由浏览器端经用户确认后烘焙并覆盖本地原图；Word、Excel、PDF原文件不修改，生成的带框 PNG 作为新材料保存。
 
 扫描PDF任务由独立worker处理。`HEAVY_JOB_CONCURRENCY=auto` 时，worker从Linux cgroup/系统读取有效CPU、可用内存和一分钟负载，每启动一项后重新计算是否领取下一项；并发数量不写死。资源不足时任务保持排队，队列达到动态或人工配置上限时返回 `429 OCR_QUEUE_FULL`。
 
@@ -79,7 +79,7 @@
 
 ### `POST /api/v1/assistant/audit`
 
-表单字段 `archives` 接收一份或多份学生ZIP。服务端在独立临时目录内检查ZIP路径安全、压缩展开大小、ZIP/工作簿命名、模板结构、表1/表2信息与分数一致性、证明材料平铺命名、重复/断号/孤儿/缺失和异常扩展名。成功JSON的每份结果包含：
+表单字段 `archives` 接收一份或多份学生ZIP。默认 `scope=student`，要求个人包同时包含表1和表2；标准整班包中的个人提交由辅导员工作区使用 `scope=counselor` 解析，此时个人表2可省略，并可同时提供整班 `class_table2`，按学号从班级表2回填辅导员。服务端在独立临时目录内检查ZIP路径安全、压缩展开大小、ZIP/工作簿命名、模板结构、表1/表2信息与分数一致性、证明材料平铺命名、重复/断号/孤儿/缺失和异常扩展名。成功JSON的每份结果包含：
 
 - `status`、有边界的 `issues` 和文件数量；
 - 本次主动上传ZIP内解析出的学生信息与分类汇总；
@@ -165,6 +165,14 @@ ZIP 内两份工作簿沿用上述表1、表2名称。在线校对预览中的�
 ### `POST /api/v1/counselor/table2-merge`
 
 字段和排序行为与班长端点相同。下载名和前端文案应表达“多班级/辅导员汇总”。本版本不承诺重复学生检测、班级身份校验或跨班统计检查。
+
+## 辅导员：裁决后公示表 2
+
+### `POST /api/v1/counselor/publication`
+
+请求为 JSON，`schema_version=1`，可选 `sort_by` 与普通表2合并接口一致，支持 `keep`、`name_pinyin`、`student_id`、`class_name`、`major`、`b_total`、`c_total`；未提供时保持原有模板排序。`students` 中每项包含审核解析器返回的单学生 `result` 和该学生的结构化 `adjudications`。基本信息使用 `source_record_id=profile`：`accept` 保留原值，`amend` 携带字段补丁并直接形成最终结果，不要求 `appeal_policy`；旧工作区中的基本信息退回裁决仍兼容读取。待审核记录按学生原记录导出；待申诉的普通记录 `amend`、`exclude` 按当前辅导员裁决导出，`return_for_appeal` 在学生未重交时按放弃申诉、沿用原记录处理。重复学号按基本信息修正后的有效学号检查并返回 `409 DUPLICATE_STUDENT`。
+
+服务按当前助手 schema 重新校验和计分，正式 XLSX 保留未改记录；修改/排除记录显示红色删除线、红色新值和红色原因，受影响分类及 B/C 总分使用红色字体。多个统计学期或年级按工作表分组，不额外生成说明页。响应头 `X-Generated-Record-Count` 给出学生数；生成只使用请求级临时目录，不保存学生、裁决或工作簿。
 
 ## 错误响应
 

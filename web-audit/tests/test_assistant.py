@@ -740,7 +740,7 @@ def test_assistant_audit_matches_table1_table2_and_proofs_item_by_item(client) -
     assert expected_reference.items() <= b2_items[0]["event_reference"].items()
     assert result["source_kind"] == "assistant_standard"
     assert result["source_version"] == "1"
-    assert result["audit_parser_version"] == 3
+    assert result["audit_parser_version"] == 5
     assert result["student"]["advisor"] == _project()["student"]["advisor"]
     assert result["template_version"] == "2025-v1"
     assert {item["record_id"] for item in result["items"]} == {
@@ -753,6 +753,39 @@ def test_assistant_audit_matches_table1_table2_and_proofs_item_by_item(client) -
     assert c3_item["event_reference"]["record_number"] == "C3-1"
     assert c3_item["event_reference"]["written_name"] == "测试文体活动"
     assert any(field["label"] == "赛事开始时间 (年-月)" and field["value"] == "2025-09" for field in b2_items[0]["fields"])
+
+
+def test_assistant_audit_allows_standard_counselor_submission_without_individual_table2(client) -> None:
+    generated = client.post(
+        "/api/v1/assistant/generate",
+        data={"project": json.dumps(_project(), ensure_ascii=False)},
+    )
+    final = BytesIO()
+    with ZipFile(BytesIO(generated.data)) as source, ZipFile(final, "w") as target:
+        table2_name = next(name for name in source.namelist() if "表2：" in name)
+        class_table2 = BytesIO(source.read(table2_name))
+        for name in source.namelist():
+            if "表2：" not in name:
+                target.writestr(name, source.read(name))
+        for prefix in ("B1-1", "B2-1", "B2-2", "C1-1", "C2-1", "C3-1", "C4-1"):
+            target.writestr(f"证明材料/{prefix}.pdf", b"proof")
+    final.seek(0)
+
+    response = client.post(
+        "/api/v1/assistant/audit",
+        data={
+            "scope": "counselor",
+            "class_table2": (class_table2, "班级表2.xlsx"),
+            "archives": (final, "测试同学+1120240001.zip"),
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json["results"][0]
+    assert result["status"] == "ok", result["issues"]
+    assert result["counts"]["table2"] == 0
+    assert result["student"]["student_id"] == _project()["student"]["student_id"]
+    assert result["student"]["advisor"] == _project()["student"]["advisor"]
 
 
 def test_assistant_audit_treats_incomplete_marker_files_as_ordinary(client) -> None:
@@ -1090,7 +1123,7 @@ def test_word_document_reuses_text_pdf_location_without_ocr(client, monkeypatch)
         output.write_bytes(converted)
         return output
 
-    monkeypatch.setattr(proof_marking_service, "_convert_word_to_pdf", fake_convert)
+    monkeypatch.setattr(proof_marking_service, "_convert_office_to_pdf", fake_convert)
     monkeypatch.setattr(proof_marking_service, "_tesseract_tsv", lambda *_args: pytest.fail("Word must not use OCR"))
     response = client.post(
         "/api/v1/assistant/proofs/analyze-document",
@@ -1098,5 +1131,28 @@ def test_word_document_reuses_text_pdf_location_without_ocr(client, monkeypatch)
     )
 
     assert response.status_code == 200
+    assert response.json["text_layer"] is True
+    assert response.json["candidates"][0]["target"] == "student_id"
+
+
+def test_excel_document_reuses_text_pdf_location_without_ocr(client, monkeypatch) -> None:
+    converted = _text_pdf()
+    converted_sources: list[str] = []
+
+    def fake_convert(source: Path, workspace: Path, _config: dict) -> Path:
+        converted_sources.append(source.suffix)
+        output = workspace / "converted.pdf"
+        output.write_bytes(converted)
+        return output
+
+    monkeypatch.setattr(proof_marking_service, "_convert_office_to_pdf", fake_convert)
+    monkeypatch.setattr(proof_marking_service, "_tesseract_tsv", lambda *_args: pytest.fail("Excel must not use OCR"))
+    response = client.post(
+        "/api/v1/assistant/proofs/analyze-document",
+        data={"proof_file": (BytesIO(b"xlsx"), "proof.xlsx"), "name": "测试同学", "student_id": "1120240001"},
+    )
+
+    assert response.status_code == 200
+    assert converted_sources == [".xlsx"]
     assert response.json["text_layer"] is True
     assert response.json["candidates"][0]["target"] == "student_id"

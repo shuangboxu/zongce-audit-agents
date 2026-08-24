@@ -166,6 +166,14 @@ export interface FillProject {
     table2_sha256: string
     archive_sha256: string
   }
+  appeal?: {
+    schema_version: 1
+    appeal_id: string
+    source_revision_id: string
+    student_key: string
+    target_record_ids: string[]
+    issued_at: string
+  }
   checksum?: string
 }
 
@@ -202,7 +210,7 @@ export type WorkspaceMode = 'folder' | 'fallback'
 
 // Keep this aligned with backend/app/services/assistant_service.py.
 // A parser bump forces local audit snapshots to be rebuilt without changing source files.
-export const CURRENT_AUDIT_PARSER_VERSION = 3
+export const CURRENT_AUDIT_PARSER_VERSION = 5
 
 export interface AuditResult {
   index: number
@@ -226,7 +234,7 @@ export interface AuditItem {
   source_confidence: 'standard' | 'position' | 'inferred' | 'manual'
   fingerprint?: string
   category: string
-  category_key: string
+  category_key: CategoryKey
   category_label: string
   index: number
   proof_prefix: string
@@ -246,6 +254,7 @@ export interface AuditItem {
     participation_resolution?: string
     association_source?: '助手标准批注' | '普通表格唯一推断' | ''
     catalog_note?: string
+    allowed_b1_types?: string[]
     expected_b2_level?: string | null
     level_policy?: 'explicit' | 'proof_required' | 'unknown'
     guidance_catalog_version?: string

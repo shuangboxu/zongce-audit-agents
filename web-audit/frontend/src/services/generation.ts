@@ -90,6 +90,22 @@ export async function buildLocalArchive(
     { name: names.table1, input: workbooks.table1 },
     { name: names.table2, input: workbooks.table2 },
   ]
+  if (project.appeal) {
+    inputs.push({
+      name: '申诉提交.zc.json',
+      input: new File([JSON.stringify({
+        schema_version: 1,
+        package_kind: 'counselor_appeal_submission',
+        appeal_id: project.appeal.appeal_id,
+        source_revision_id: project.appeal.source_revision_id,
+        student_key: project.appeal.student_key,
+        target_record_ids: project.appeal.target_record_ids,
+        student_id: project.student.student_id,
+        term: project.student.term,
+        submitted_at: new Date().toISOString(),
+      }, null, 2)], '申诉提交.zc.json', { type: 'application/json' }),
+    })
+  }
   const seen = new Set<string>()
   let totalBytes = workbooks.table1.size + workbooks.table2.size
   const expectedProofs = Object.values(project.entries).flat().reduce((sum, entry) => sum + entry.proofs.length, 0)

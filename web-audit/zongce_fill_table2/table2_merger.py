@@ -12,6 +12,7 @@ from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.styles import Color
 from openpyxl.worksheet.worksheet import Worksheet
 
+from .models import StudentFillRecord
 from .workbook_view import reset_workbook_view
 
 SORT_OPTIONS = {
@@ -334,6 +335,27 @@ def _sort_rows(rows: list[RowRecord], headers: list[str], sort_by: str) -> None:
     if sort_key in {"b_total", "c_total"}:
         rows.sort(key=lambda row: _score_sort_key(row.values[col_index]))
         return
+
+
+def sort_student_records(records: list[StudentFillRecord], sort_by: str) -> list[StudentFillRecord]:
+    """Return records ordered with the same rules used by the Table 2 merger."""
+    sort_key = _normalize_sort_by(sort_by)
+    if sort_key not in SORT_OPTIONS:
+        allow = " / ".join(SORT_OPTIONS.keys())
+        raise ValueError(f"不支持的排序方式: {sort_by}。可选值: {allow}")
+
+    ordered = list(records)
+    if sort_key == "keep":
+        return ordered
+    if sort_key == "name_pinyin":
+        ordered.sort(key=lambda record: _name_sort_key(record.name))
+    elif sort_key == "student_id":
+        ordered.sort(key=lambda record: _student_id_sort_key(record.student_id))
+    elif sort_key in {"class_name", "major"}:
+        ordered.sort(key=lambda record: _text_sort_key(getattr(record, sort_key)))
+    elif sort_key in {"b_total", "c_total"}:
+        ordered.sort(key=lambda record: _score_sort_key(getattr(record, sort_key)))
+    return ordered
 
 
 def _is_valid_row(ws: Worksheet, row: int, serial_col: int, name_col: int, student_id_col: int) -> bool:

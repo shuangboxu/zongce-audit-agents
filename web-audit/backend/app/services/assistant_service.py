@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import tempfile
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO, StringIO
@@ -43,7 +44,7 @@ from .upload_validation import save_and_validate_upload
 
 logger = logging.getLogger(__name__)
 XLSX_MIMETYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-AUDIT_PARSER_VERSION = 3
+AUDIT_PARSER_VERSION = 5
 
 
 @dataclass(frozen=True)
@@ -182,6 +183,31 @@ def _schema_for_templates(config: dict, table1_path: Path, table2_path: Path) ->
     schema["profile_output_values"] = dict(profile.get("output_values", {}))
     _apply_profile_rules(schema, table2_path)
     return schema, profile
+
+
+def _schema_for_appeal_project(schema: dict[str, Any], project: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(project.get("appeal"), dict) or not isinstance(project.get("student"), dict):
+        return schema
+    effective = deepcopy(schema)
+    student = project["student"]
+    for key in ("term", "grade", "class_name", "major", "advisor"):
+        value = str(student.get(key, "")).strip()
+        field = effective.get("profile_fields", {}).get(key)
+        if value and isinstance(field, dict) and value not in field.setdefault("options", []):
+            field["options"].append(value)
+    grade = str(student.get("grade", "")).strip()
+    if grade:
+        effective.setdefault("profile_output_values", {}).setdefault("grade", {})[grade] = grade
+    rules = effective.setdefault("profile_rules", {}).setdefault("items", [])
+    class_name = str(student.get("class_name", "")).strip()
+    if class_name and not any(isinstance(item, dict) and item.get("class_name") == class_name for item in rules):
+        rules.append({
+            "class_name": class_name,
+            "advisor": str(student.get("advisor", "")).strip(),
+            "major": str(student.get("major", "")).strip(),
+            "term": str(student.get("term", "")).strip(),
+        })
+    return effective
 
 
 def assistant_schema(config: dict) -> dict[str, Any]:
@@ -323,6 +349,7 @@ def _attach_catalog_guidance(items: list[dict[str, Any]], catalog: Any) -> None:
         reference.update(
             {
                 "catalog_note": event.note,
+                "allowed_b1_types": event.allowed_b1_types,
                 "expected_b2_level": event.expected_b2_level,
                 "level_policy": event.level_policy,
                 "guidance_catalog_version": catalog.version,
@@ -550,6 +577,7 @@ def generate_assistant_files(
 
         try:
             schema, _profile = _schema_for_templates(config, source_table1, source_table2)
+            schema = _schema_for_appeal_project(schema, raw_project)
             validate_table1_template(source_table1, schema)
         except FillProjectError as exc:
             raise ApiError(
@@ -1014,7 +1042,10 @@ def _table2_matches_record(path: Path, record: Any) -> bool:
     )
 
 
-def audit_student_archives(*, uploads: list[FileStorage], config: dict, request_id: str) -> dict[str, Any]:
+def audit_student_archives(
+    *, uploads: list[FileStorage], config: dict, request_id: str, require_table2: bool = True,
+    class_table2: FileStorage | None = None,
+) -> dict[str, Any]:
     if not uploads:
         raise ApiError(400, "INVALID_REQUEST", "请至少选择一份学生ZIP。", {"field": "archives"})
     if len(uploads) > int(config["MAX_TABLE2_FILES"]):
@@ -1023,6 +1054,36 @@ def audit_student_archives(*, uploads: list[FileStorage], config: dict, request_
     event_catalog = _audit_event_catalog(config)
     with tempfile.TemporaryDirectory(prefix="assistant_audit_") as temporary:
         workspace = Path(temporary)
+        class_advisors_by_student: dict[str, str] = {}
+        class_advisor = ""
+        if class_table2 is not None and class_table2.filename:
+            if Path(class_table2.filename).suffix.lower() != ".xlsx":
+                raise ApiError(400, "INVALID_REQUEST", "班级表2必须是 .xlsx 文件。", {"field": "class_table2"})
+            class_table2_path = workspace / "class_table2.xlsx"
+            class_table2.save(class_table2_path)
+            if class_table2_path.stat().st_size > int(config["MAX_UPLOAD_BYTES"]):
+                raise ApiError(413, "UPLOAD_TOO_LARGE", "班级表2超过大小限制。", {"field": "class_table2"})
+            try:
+                class_records, _ = parse_table2_file(class_table2_path, DEFAULT_CONFIG)
+            except Exception as exc:  # noqa: BLE001 - 返回固定错误，不暴露班级表内容
+                raise ApiError(422, "INVALID_WORKBOOK", "班级表2无法读取辅导员信息。") from exc
+            advisor_candidates: dict[str, set[str]] = {}
+            all_advisors: set[str] = set()
+            for class_record in class_records:
+                advisor = str(class_record.advisor or "").strip()
+                student_id = str(class_record.student_id or "").strip()
+                if not advisor:
+                    continue
+                all_advisors.add(advisor)
+                if student_id:
+                    advisor_candidates.setdefault(student_id, set()).add(advisor)
+            class_advisors_by_student = {
+                student_id: next(iter(advisors))
+                for student_id, advisors in advisor_candidates.items()
+                if len(advisors) == 1
+            }
+            if len(all_advisors) == 1:
+                class_advisor = next(iter(all_advisors))
         for index, upload in enumerate(uploads, start=1):
             if Path(upload.filename or "").suffix.lower() != ".zip":
                 results.append({"index": index, "status": "invalid", "issues": ["文件不是ZIP。"]})
@@ -1056,8 +1117,10 @@ def audit_student_archives(*, uploads: list[FileStorage], config: dict, request_
                     proofs = [name for name in names if name.startswith("证明材料/")]
                     if len(table1) != 1:
                         issues.append("应包含且仅包含一份规范命名的表1。")
-                    if len(table2) != 1:
+                    if require_table2 and len(table2) != 1:
                         issues.append("应包含且仅包含一份规范命名的表2。")
+                    elif len(table2) > 1:
+                        issues.append("最多只能包含一份规范命名的表2。")
                     nested = [name for name in proofs if name.count("/") > 1]
                     if nested:
                         issues.append("证明材料目录中仍有项目子文件夹。")
@@ -1096,6 +1159,9 @@ def audit_student_archives(*, uploads: list[FileStorage], config: dict, request_
                                 "major": parsed_record.major,
                                 "advisor": parsed_record.advisor,
                             }
+                            if not student["advisor"]:
+                                # 辅导员标准班级包中的个人提交不重复携带表2，需从整班表2按学号回填。
+                                student["advisor"] = class_advisors_by_student.get(parsed_record.student_id, "") or class_advisor
                             record = parsed_record
                             can_compare_table2 = False
                             try:

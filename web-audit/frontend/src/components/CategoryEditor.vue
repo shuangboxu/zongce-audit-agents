@@ -57,14 +57,14 @@ watch(() => props.category.key, () => {
   showB1Choices.value = false
   showB1Start.value = false
   showBlankB2Warning.value = false
-  b1StartTarget.value = props.category.key === 'b2' ? b1StartEntries.value[0]?.id || '' : ''
+  b1StartTarget.value = ''
 }, { immediate: true })
 watch(
   () => b1StartEntries.value.map((entry) => entry.id).join('|'),
   () => {
     if (props.category.key !== 'b2') return
     if (!b1StartEntries.value.some((entry) => entry.id === b1StartTarget.value)) {
-      b1StartTarget.value = b1StartEntries.value[0]?.id || ''
+      b1StartTarget.value = ''
     }
   },
 )
@@ -189,16 +189,12 @@ function confirmBlankB2() {
 function useLinkedB2Creation() {
   showBlankB2Warning.value = false
   showB1Start.value = true
-  if (!b1StartEntries.value.some((entry) => entry.id === b1StartTarget.value)) {
-    b1StartTarget.value = b1StartEntries.value[0]?.id || ''
-  }
+  b1StartTarget.value = ''
 }
 
 function toggleB1Start() {
   showB1Start.value = !showB1Start.value
-  if (showB1Start.value && !b1StartEntries.value.some((entry) => entry.id === b1StartTarget.value)) {
-    b1StartTarget.value = b1StartEntries.value[0]?.id || ''
-  }
+  b1StartTarget.value = ''
 }
 
 async function createB2FromB1() {
@@ -646,7 +642,7 @@ function c1Maximum(): number | null {
     </header>
     <section v-if="category.key === 'b2' && b1StartEntries.length && (showB1Start || !entries.length)" class="b2-start-link" aria-label="从B1创建B2">
       <div><strong>从已有 B1 创建并关联</strong><span>名称、年月、名单赛事和证明材料会自动带入B2。</span></div>
-      <select v-model="b1StartTarget" aria-label="选择对应的B1记录"><option v-for="entry in b1StartEntries" :key="entry.id" :value="entry.id">{{ b1OptionLabel(entry) }}</option></select>
+      <select v-model="b1StartTarget" aria-label="选择对应的B1记录"><option value="" disabled>请选择一条 B1 记录</option><option v-for="entry in b1StartEntries" :key="entry.id" :value="entry.id">{{ b1OptionLabel(entry) }}</option></select>
       <button type="button" :disabled="!b1StartTarget" @click="createB2FromB1">创建并关联B2</button>
       <button v-if="entries.length" class="text-action" type="button" @click="showB1Start = false">取消</button>
     </section>

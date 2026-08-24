@@ -108,6 +108,7 @@ describe('leader audit workspace entry', () => {
     expect(loadWorkspaceStudents).toHaveBeenCalled()
     expect(vi.mocked(loadWorkspaceStudents).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(discoverAuditWorkspace).mock.invocationCallOrder[0])
     expect(auditArchives).not.toHaveBeenCalled()
+    expect(wrapper.find('.audit-operation-progress').exists()).toBe(false)
   })
 
   it('rebuilds a stale local snapshot and keeps the newly parsed advisor', async () => {
@@ -172,6 +173,7 @@ describe('leader audit workspace entry', () => {
   })
 
   it('shows the current unzip and source ZIP cleanup progress while refreshing', async () => {
+    vi.useFakeTimers()
     const handle = { name: '睿信2424' } as FileSystemDirectoryHandle
     const workspace: AuditWorkspaceState = {
       schema_version: 1, workspace_id: 'workspace-progress', created_at: '', updated_at: '',
@@ -198,6 +200,10 @@ describe('leader audit workspace entry', () => {
     const wrapper = mount(LeaderAuditView, { global: { stubs: { RouterView: true } } })
 
     await flushPromises()
+    expect(wrapper.find('.audit-operation-progress').exists()).toBe(false)
+
+    vi.advanceTimersByTime(700)
+    await flushPromises()
     expect(wrapper.get('.audit-operation-progress').text()).toContain('正在读取并解压 陈卓凡+1120240915.zip')
     expect(wrapper.get('.audit-operation-progress').text()).toContain('1 / 1 份')
     expect(wrapper.get('.audit-operation-progress').text()).toContain('处理完成前不会提前删除原 ZIP')
@@ -205,6 +211,7 @@ describe('leader audit workspace entry', () => {
     finishNormalization(source)
     await flushPromises()
     expect(wrapper.find('.audit-operation-progress').exists()).toBe(false)
+    vi.useRealTimers()
   })
 
   it('returns the next review item before the local decision write finishes', async () => {

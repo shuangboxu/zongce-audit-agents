@@ -63,6 +63,7 @@ export interface LeaderAuditContext {
   replaceStudent: (student: AuditWorkspaceStudent, event: Event) => Promise<void>
   removeStudent: (student: AuditWorkspaceStudent) => Promise<void>
   mergeApprovedTable2: () => Promise<void>
+  exportCounselorPackage: () => Promise<void>
   exportInclusionReport: () => void
   exportFeedback: () => void
   exportAuditJson: () => void

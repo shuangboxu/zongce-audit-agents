@@ -5,6 +5,11 @@ import LeaderAuditView from '../views/LeaderAuditView.vue'
 import AuditClassOverviewView from '../views/audit/AuditClassOverviewView.vue'
 import AuditRecordPageView from '../views/audit/AuditRecordPageView.vue'
 import AuditStudentOverviewView from '../views/audit/AuditStudentOverviewView.vue'
+import CounselorAuditView from '../views/CounselorAuditView.vue'
+import CounselorClassOverviewView from '../views/counselor/CounselorClassOverviewView.vue'
+import CounselorClassDetailView from '../views/counselor/CounselorClassDetailView.vue'
+import CounselorStudentView from '../views/counselor/CounselorStudentView.vue'
+import CounselorRecordReviewView from '../views/counselor/CounselorRecordReviewView.vue'
 
 export default createRouter({
   history: createWebHistory(),
@@ -22,5 +27,14 @@ export default createRouter({
       ],
     },
     { path: '/counselor', component: TaskView, props: { role: 'counselor' } },
+    {
+      path: '/counselor/audit', component: CounselorAuditView,
+      children: [
+        { path: '', name: 'counselor-audit-overview', component: CounselorClassOverviewView },
+        { path: 'class/:classKey', name: 'counselor-audit-class', component: CounselorClassDetailView },
+        { path: 'student/:studentKey', name: 'counselor-audit-student', component: CounselorStudentView },
+        { path: 'student/:studentKey/review/:recordId', name: 'counselor-audit-review', component: CounselorRecordReviewView },
+      ],
+    },
   ],
 })

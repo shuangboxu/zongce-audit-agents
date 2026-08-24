@@ -104,6 +104,7 @@ watch(() => props.role, () => { repairSession.value = null; files.value = []; te
       <h1>{{ title }}</h1><p v-if="hint" class="intro">{{ hint }}</p>
       <a v-if="role === 'student'" class="assistant-entry" href="/student/fill"><strong>还没有填写表1？</strong><span>使用填写助手从头录入并自动管理证明材料 →</span></a>
       <a v-if="role === 'leader'" class="assistant-entry" href="/leader/audit"><strong>需要逐份核对材料？</strong><span>打开班长本地审核工作区 →</span></a>
+      <a v-if="role === 'counselor'" class="assistant-entry" href="/counselor/audit"><strong>需要审核多个班级的学生材料？</strong><span>打开辅导员本地审核工作区 →</span></a>
     </template>
     <RepairWorkspace
       v-if="role === 'student' && repairSession?.status === 'repair_fields'"

@@ -23,6 +23,7 @@ from ...services.repair_service import (
     update_repair_issue,
 )
 from ...services.table2_service import generate_table2, merge_table2
+from ...services.counselor_service import generate_counselor_publication
 from ...services.assistant_service import (
     assistant_attachment,
     assistant_manifest,
@@ -138,7 +139,13 @@ def generate_assistant_workbooks():
 @api_v1.post("/assistant/audit")
 def audit_assistant_archives():
     uploads = [item for item in request.files.getlist("archives") if item and item.filename]
-    return jsonify(audit_student_archives(uploads=uploads, config=current_app.config, request_id=g.request_id))
+    return jsonify(audit_student_archives(
+        uploads=uploads,
+        config=current_app.config,
+        request_id=g.request_id,
+        require_table2=request.form.get("scope", "student") != "counselor",
+        class_table2=request.files.get("class_table2"),
+    ))
 
 
 @api_v1.post("/assistant/proofs/locate-image")
@@ -158,7 +165,7 @@ def locate_assistant_proof_image():
 def analyze_assistant_proof_document():
     upload = request.files.get("proof_file")
     if upload is None or not upload.filename:
-        raise ApiError(400, "INVALID_REQUEST", "请选择Word或PDF证明材料。", {"field": "proof_file"})
+        raise ApiError(400, "INVALID_REQUEST", "请选择PDF、Word或Excel证明材料。", {"field": "proof_file"})
     return jsonify(analyze_document(
         upload=upload,
         name=str(request.form.get("name", "")),
@@ -362,3 +369,20 @@ def leader_table2_merge():
 @api_v1.post("/counselor/table2-merge")
 def counselor_table2_merge():
     return _merge_response("counselor")
+
+
+@api_v1.post("/counselor/publication")
+def counselor_publication():
+    result = generate_counselor_publication(
+        payload=request.get_json(silent=True),
+        config=current_app.config,
+        request_id=g.request_id,
+    )
+    response = send_file(
+        BytesIO(result.payload),
+        mimetype=XLSX_MIMETYPE,
+        as_attachment=True,
+        download_name=result.download_name or "辅导员综测公示表2.xlsx",
+    )
+    response.headers["X-Generated-Record-Count"] = str(result.record_count)
+    return response

@@ -45,6 +45,7 @@ def test_audit_guidance_uses_catalog_level_policy_and_original_note(tmp_path: Pa
 
     reference = items[0]["event_reference"]
     assert reference["catalog_note"] == "按证明材料认定"
+    assert reference["allowed_b1_types"] == ("科创活动（10分/次）",)
     assert reference["level_policy"] == "proof_required"
     assert reference["expected_b2_level"] is None
     assert reference["guidance_catalog_version"] == catalog.version

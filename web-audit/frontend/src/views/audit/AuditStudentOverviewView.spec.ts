@@ -10,9 +10,9 @@ import AuditStudentOverviewView from './AuditStudentOverviewView.vue'
 describe('audit student overview scores', () => {
   it('shows category scores from table 1 instead of review progress counts', async () => {
     const targets: AuditReviewTarget[] = [
-      { id: 'system:approved', kind: 'system', label: '基本信息', title: '基本信息' },
+      { id: 'system:approved', kind: 'system', label: '基本信息', title: '基本信息', change: { kind: 'profile_changed', record_id: 'profile', summary: '基本信息有修改', changed_fields: ['profile'], proof_added: [], proof_removed: [] } },
       { id: 'system:rejected', kind: 'system', label: 'B1-1', title: '退回项目' },
-      { id: 'system:pending', kind: 'system', label: 'C1-1', title: '待审项目' },
+      { id: 'system:pending', kind: 'system', label: 'C1-1', title: '待审项目', change: { kind: 'record_modified', record_id: 'c1-1', summary: '项目有修改', changed_fields: ['score'], proof_added: [], proof_removed: [] } },
     ]
     const student: AuditWorkspaceStudent = {
       state: {
@@ -70,5 +70,7 @@ describe('audit student overview scores', () => {
     expect(wrapper.get('.target-decision.approved').text()).toBe('已通过')
     expect(wrapper.get('.target-decision.rejected').text()).toBe('已驳回')
     expect(wrapper.get('.target-decision.pending').text()).toBe('待审核')
+    expect(wrapper.findAll('.target-change')).toHaveLength(1)
+    expect(wrapper.get('.target-change').element.closest('button')?.textContent).toContain('待审项目')
   })
 })

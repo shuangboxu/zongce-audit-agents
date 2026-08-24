@@ -199,9 +199,14 @@ describe('CategoryEditor event identity', () => {
     })
 
     expect(wrapper.text()).toContain('从已有 B1 创建并关联')
-    expect(wrapper.find<HTMLSelectElement>('.b2-start-link select').element.value).toBe('b1-1')
-    expect(wrapper.findAll('.b2-start-link option').map((option) => option.text())).not.toContain('选择一条B1记录')
-    await wrapper.find('.b2-start-link > button').trigger('click')
+    const b1Select = wrapper.find<HTMLSelectElement>('.b2-start-link select')
+    const createLinkedB2 = wrapper.find<HTMLButtonElement>('.b2-start-link > button')
+    expect(b1Select.element.value).toBe('')
+    expect(wrapper.findAll('.b2-start-link option').map((option) => option.text())).toContain('请选择一条 B1 记录')
+    expect(createLinkedB2.attributes('disabled')).toBeDefined()
+    await b1Select.setValue('b1-1')
+    expect(createLinkedB2.attributes('disabled')).toBeUndefined()
+    await createLinkedB2.trigger('click')
     await flushPromises()
 
     expect(value.entries.b2).toHaveLength(1)
@@ -237,9 +242,11 @@ describe('CategoryEditor event identity', () => {
     })
 
     const choices = wrapper.findAll('.b2-start-link option')
-    expect(choices).toHaveLength(2)
-    expect(choices.every((option) => option.attributes('value'))).toBe(true)
-    expect(wrapper.find<HTMLSelectElement>('.b2-start-link select').element.value).toBe('b1-1')
+    expect(choices).toHaveLength(3)
+    expect(choices[0].attributes('value')).toBe('')
+    expect(choices[0].attributes('disabled')).toBeDefined()
+    expect(choices.slice(1).every((option) => option.attributes('value'))).toBe(true)
+    expect(wrapper.find<HTMLSelectElement>('.b2-start-link select').element.value).toBe('')
 
     const standalone = wrapper.findAll('button').find((button) => button.text() === '新增空白B2')!
     await standalone.trigger('click')

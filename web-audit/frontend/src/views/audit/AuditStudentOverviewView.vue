@@ -73,6 +73,10 @@ function groupDecisionText(group: AuditReviewGroup): string {
     : audit.decisionLabel(groupDecision(group))
 }
 
+function groupHasUnreviewedChange(group: AuditReviewGroup): boolean {
+  return group.targets.some((target) => target.change && audit.selected.value?.state.decisions[target.id]?.status !== 'approved')
+}
+
 function review(targetId?: string) {
   if (!audit.selected.value) return
   const target = targetId
@@ -115,7 +119,7 @@ function review(targetId?: string) {
 
     <section class="audit-target-table">
       <header><strong>审核项目</strong><span>{{ audit.targetGroups.value.length }} 组 · {{ progress.total }} 条记录</span></header>
-      <button v-for="group in audit.targetGroups.value" :key="group.id" type="button" @click="review(group.targets[0]?.id)"><span class="target-code">{{ group.label }}</span><strong>{{ group.title }}</strong><span v-if="group.targets.some((target) => target.change)" class="target-change">有变化</span><span :class="['target-decision', groupDecision(group)]">{{ groupDecisionText(group) }}</span><span>{{ group.linked ? '联合审核' : '审核' }} →</span></button>
+      <button v-for="group in audit.targetGroups.value" :key="group.id" type="button" @click="review(group.targets[0]?.id)"><span class="target-code">{{ group.label }}</span><strong>{{ group.title }}</strong><span v-if="groupHasUnreviewedChange(group)" class="target-change">有变化</span><span :class="['target-decision', groupDecision(group)]">{{ groupDecisionText(group) }}</span><span>{{ group.linked ? '联合审核' : '审核' }} →</span></button>
     </section>
   </main>
 </template>

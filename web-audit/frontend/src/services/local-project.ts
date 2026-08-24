@@ -189,6 +189,8 @@ export function migrateProjectPayload(raw: unknown): FillProject | null {
       ? { custom_templates: cloneJson(source.custom_templates) as FillProject['custom_templates'] } : {}),
     ...(source.generation && typeof source.generation === 'object'
       ? { generation: cloneJson(source.generation) as FillProject['generation'] } : {}),
+    ...(source.appeal && typeof source.appeal === 'object'
+      ? { appeal: cloneJson(source.appeal) as FillProject['appeal'] } : {}),
   }
 }
 
@@ -282,6 +284,23 @@ export function templateSelectionFromSchema(
 }
 
 export function schemaForProject(schema: AssistantSchema, project: FillProject | null): AssistantSchema {
+  if (project?.appeal) {
+    const effective = cloneJson(schema)
+    for (const key of ['term', 'grade', 'class_name', 'major', 'advisor'] as const) {
+      const field = effective.profile_fields?.[key]
+      const value = project.student[key]
+      if (field && value && !field.options?.includes(value)) field.options = [...(field.options || []), value]
+    }
+    if (effective.profile_rules && !effective.profile_rules.items.some((item) => item.class_name === project.student.class_name)) {
+      effective.profile_rules.items.push({
+        class_name: project.student.class_name, advisor: project.student.advisor, major: project.student.major, term: project.student.term,
+      })
+      effective.profile_rules.class_names.push(project.student.class_name)
+      effective.profile_rules.advisors.push(project.student.advisor)
+      effective.profile_rules.majors = [...(effective.profile_rules.majors || []), project.student.major]
+    }
+    return effective
+  }
   const selection = project?.template_selection
   if (!selection) return schema
   const effective = cloneJson(schema)
@@ -303,6 +322,7 @@ export function schemaForProject(schema: AssistantSchema, project: FillProject |
 }
 
 export function migrateProjectTemplateSelection(schema: AssistantSchema, project: FillProject): boolean {
+  if (project.appeal) return false
   let changed = false
   if (!project.template_selection && !project.custom_templates) {
     project.template_selection = templateSelectionFromSchema(schema, 'default')

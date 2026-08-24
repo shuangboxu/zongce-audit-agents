@@ -7,7 +7,8 @@ const links = [
   { path: '/student/fill', label: '填写助手', description: '本地填写综测材料' },
   { path: '/leader', label: '表2合并', description: '班级成绩表汇总' },
   { path: '/leader/audit', label: '本地审核', description: '班长流水审核工作区' },
-  { path: '/counselor', label: '辅导员', description: '辅导员审核与导出' },
+  { path: '/counselor/audit', label: '辅导员审核', description: '多班级逐项审核工作区' },
+  { path: '/counselor', label: '多班表2合并', description: '辅导员成绩表汇总' },
 ]
 
 const route = useRoute()
@@ -16,7 +17,7 @@ const menuButton = ref<HTMLButtonElement | null>(null)
 const navigation = ref<HTMLElement | null>(null)
 
 function isActive(path: string): boolean {
-  if (path === '/student' || path === '/leader') return route.path === path
+  if (path === '/student' || path === '/leader' || path === '/counselor') return route.path === path
   return route.path === path || route.path.startsWith(`${path}/`)
 }
 

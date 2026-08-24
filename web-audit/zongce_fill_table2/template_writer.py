@@ -184,6 +184,14 @@ def _as_excel_num(value: Any) -> int | float:
         return 0
 
 
+def _as_excel_text(value: Any) -> str | None:
+    """Excel rejects styled cells serialized as an empty inline string."""
+    if value is None:
+        return None
+    text = str(value)
+    return text if text else None
+
+
 def fill_template_with_records(
     *,
     template_path: str | Path,
@@ -191,6 +199,7 @@ def fill_template_with_records(
     records: list[StudentFillRecord],
     sheet1_name: str = "Sheet1",
     sheet3_name: str = "Sheet3",
+    preserve_record_order: bool = False,
 ) -> Path:
     if not records:
         raise ValueError("No valid records parsed from table1 files.")
@@ -248,7 +257,7 @@ def fill_template_with_records(
     style_row = data_start_row
     _clear_data_block(ws, data_start_row, 1, ws.max_column)
 
-    sorted_records = sorted(records, key=lambda x: x.sort_key())
+    sorted_records = list(records) if preserve_record_order else sorted(records, key=lambda x: x.sort_key())
     for idx, rec in enumerate(sorted_records, start=1):
         target_row = data_start_row + idx - 1
         _ensure_row_exists(ws, target_row, style_row, ws.max_column)
@@ -258,27 +267,27 @@ def fill_template_with_records(
         major = rec.major or meta.major
 
         ws.cell(target_row, col["serial"]).value = idx
-        ws.cell(target_row, col["term"]).value = rec.term
-        ws.cell(target_row, col["name"]).value = rec.name
-        ws.cell(target_row, col["student_id"]).value = rec.student_id
-        ws.cell(target_row, col["grade"]).value = rec.grade
-        ws.cell(target_row, col["class_name"]).value = rec.class_name
-        ws.cell(target_row, col["advisor"]).value = advisor
-        ws.cell(target_row, col["major"]).value = major
+        ws.cell(target_row, col["term"]).value = _as_excel_text(rec.term)
+        ws.cell(target_row, col["name"]).value = _as_excel_text(rec.name)
+        ws.cell(target_row, col["student_id"]).value = _as_excel_text(rec.student_id)
+        ws.cell(target_row, col["grade"]).value = _as_excel_text(rec.grade)
+        ws.cell(target_row, col["class_name"]).value = _as_excel_text(rec.class_name)
+        ws.cell(target_row, col["advisor"]).value = _as_excel_text(advisor)
+        ws.cell(target_row, col["major"]).value = _as_excel_text(major)
 
-        ws.cell(target_row, col["b1_detail"]).value = rec.b1_detail
+        ws.cell(target_row, col["b1_detail"]).value = _as_excel_text(rec.b1_detail)
         ws.cell(target_row, col["b1_total"]).value = _as_excel_num(rec.b1_total)
-        ws.cell(target_row, col["b2_detail"]).value = rec.b2_detail
+        ws.cell(target_row, col["b2_detail"]).value = _as_excel_text(rec.b2_detail)
         ws.cell(target_row, col["b2_total"]).value = _as_excel_num(rec.b2_total)
         ws.cell(target_row, col["b_total"]).value = _as_excel_num(rec.b_total)
 
-        ws.cell(target_row, col["c1_detail"]).value = rec.c1_detail
+        ws.cell(target_row, col["c1_detail"]).value = _as_excel_text(rec.c1_detail)
         ws.cell(target_row, col["c1_total"]).value = _as_excel_num(rec.c1_total)
-        ws.cell(target_row, col["c2_detail"]).value = rec.c2_detail
+        ws.cell(target_row, col["c2_detail"]).value = _as_excel_text(rec.c2_detail)
         ws.cell(target_row, col["c2_total"]).value = _as_excel_num(rec.c2_total)
-        ws.cell(target_row, col["c3_detail"]).value = rec.c3_detail
+        ws.cell(target_row, col["c3_detail"]).value = _as_excel_text(rec.c3_detail)
         ws.cell(target_row, col["c3_total"]).value = _as_excel_num(rec.c3_total)
-        ws.cell(target_row, col["c4_detail"]).value = rec.c4_detail
+        ws.cell(target_row, col["c4_detail"]).value = _as_excel_text(rec.c4_detail)
         ws.cell(target_row, col["c4_total"]).value = _as_excel_num(rec.c4_total)
     for target_row in range(data_start_row, ws.max_row + 1):
         c_total_parts = [

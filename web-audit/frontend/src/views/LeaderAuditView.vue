@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, provide, ref } from 'vue'
+import { downloadZip } from 'client-zip'
+import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { auditArchives } from '../api/assistant-api'
 import { CURRENT_AUDIT_PARSER_VERSION, type AuditResult } from '../types/assistant'
 import type {
@@ -40,6 +41,8 @@ const summarySort = ref<AuditWorkspaceState['summary_sort']>('student_id')
 const matchDrafts = ref<Record<string, string>>({})
 let decisionWriteQueue: Promise<void> = Promise.resolve()
 const auditProgress = ref({ active: false, detail: '', current: 0, total: 0 })
+const AUDIT_PROGRESS_REVEAL_DELAY_MS = 700
+let auditProgressRevealTimer: ReturnType<typeof setTimeout> | undefined
 
 const auditProgressPercent = computed(() => auditProgress.value.total
   ? Math.min(100, Math.round(auditProgress.value.current / auditProgress.value.total * 100))
@@ -49,8 +52,27 @@ const auditProgressCount = computed(() => auditProgress.value.total
   : '准备中')
 
 function updateAuditProgress(detail: string, current = auditProgress.value.current, total = auditProgress.value.total) {
-  auditProgress.value = { active: true, detail, current, total }
+  auditProgress.value = { active: auditProgress.value.active, detail, current, total }
 }
+
+function beginAuditProgress(detail: string) {
+  if (auditProgressRevealTimer) clearTimeout(auditProgressRevealTimer)
+  auditProgress.value = { active: false, detail, current: 0, total: 0 }
+  auditProgressRevealTimer = setTimeout(() => {
+    auditProgressRevealTimer = undefined
+    auditProgress.value.active = true
+  }, AUDIT_PROGRESS_REVEAL_DELAY_MS)
+}
+
+function finishAuditProgress() {
+  if (auditProgressRevealTimer) clearTimeout(auditProgressRevealTimer)
+  auditProgressRevealTimer = undefined
+  auditProgress.value.active = false
+}
+
+onBeforeUnmount(() => {
+  if (auditProgressRevealTimer) clearTimeout(auditProgressRevealTimer)
+})
 
 const statusLabels: Record<AuditStudentStatus, string> = {
   pending: '待审核',
@@ -188,7 +210,7 @@ async function refreshWorkspace() {
   busy.value = true
   await decisionWriteQueue
   message.value = '正在扫描本地目录并比较学生最新提交…'
-  updateAuditProgress('正在扫描学生目录和待导入 ZIP…', 0, 0)
+  beginAuditProgress('正在扫描学生目录和待导入 ZIP…')
   try {
     const discovery = await discoverAuditWorkspace(directory.value)
     pendingArchives.value = new Map(discovery.archives.map((file) => [file.name, file]))
@@ -314,7 +336,7 @@ async function refreshWorkspace() {
     message.value = problem instanceof Error ? problem.message : '审核工作区扫描失败。'
   } finally {
     busy.value = false
-    auditProgress.value.active = false
+    finishAuditProgress()
   }
 }
 
@@ -514,6 +536,11 @@ function downloadBlob(blob: Blob, name: string) {
   URL.revokeObjectURL(link.href)
 }
 
+async function sha256Blob(blob: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 function exportFeedback() {
   const quote = (value: unknown) => '"' + String(value ?? '').replace(/"/g, '""') + '"'
   const rows = [['姓名', '学号', '审核状态', '记录', '决定', '问题位置', '理由']]
@@ -616,6 +643,89 @@ async function mergeApprovedTable2() {
   }
 }
 
+async function mergedTable2ForStudents(candidates: AuditWorkspaceStudent[]): Promise<Blob> {
+  const form = new FormData()
+  for (const student of candidates) {
+    const table2 = await regeneratedStandardTable2(student)
+    if (!table2) throw new Error(`${student.state.canonical_name}缺少可用表2，不能生成正式辅导员审核包。`)
+    form.append('table2_files', table2)
+  }
+  form.append('sort_by', summarySort.value)
+  const response = await fetch('/api/v1/leader/table2-merge', { method: 'POST', body: form })
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.message || '班级表2生成失败。')
+  return response.blob()
+}
+
+async function exportCounselorPackage() {
+  if (!directory.value || !workspace.value) return
+  const candidates = students.value.filter((student) => student.state.status === 'approved' && !blockingAuditIssues(student.revision.result).length)
+  if (!candidates.length) {
+    message.value = '没有已经逐项审核通过的学生，不能导出辅导员审核包。'
+    return
+  }
+  if (candidates.length !== students.value.length) {
+    message.value = `仍有 ${students.value.length - candidates.length} 名学生未完成审核，正式辅导员审核包未生成。`
+    return
+  }
+  busy.value = true
+  message.value = '正在从已校验的本地版本生成辅导员审核包…'
+  try {
+    const className = workspace.value.expected_class_name || candidates[0].revision.result.student?.class_name || directory.value.name
+    const grade = candidates[0].revision.result.student?.grade || ''
+    const term = workspace.value.expected_term || candidates[0].revision.result.student?.term || ''
+    const advisor = candidates[0].revision.result.student?.advisor || ''
+    const rootName = `${className.replace(/综合测评材料$/, '')}班综合测评材料`.replace(/班班/g, '班')
+    const table2Name = `${className}+${grade}表2：北京理工大学睿信书院个人及班级综测成绩汇总版.xlsx`
+    const table2 = await mergedTable2ForStudents(candidates)
+    const packageId = crypto.randomUUID()
+    const entries: Array<{ name: string; input: Blob }> = [{ name: `${rootName}/${table2Name}`, input: table2 }]
+    const manifestStudents: Array<Record<string, unknown>> = []
+    for (const student of candidates) {
+      const profile = student.revision.result.student
+      const files: Array<{ path: string; size: number; sha256: string }> = []
+      for (const file of student.revision.file_manifest) {
+        if (!file.path.includes('表1：') && !file.path.startsWith('证明材料/')) continue
+        const object = await readAuditObject(directory.value, file.sha256)
+        const relative = `${className}-表1汇总/${student.state.canonical_name}/${file.path}`
+        entries.push({ name: `${rootName}/${relative}`, input: object })
+        files.push({ path: relative, size: file.size, sha256: file.sha256 })
+      }
+      manifestStudents.push({
+        student_id: profile?.student_id || student.state.student_key,
+        name: profile?.name || student.state.canonical_name,
+        student_revision_id: student.revision.revision_id,
+        leader_status: student.state.status,
+        files,
+      })
+    }
+    const manifest = {
+      schema_version: 1,
+      package_id: packageId,
+      class_submission_id: `${term}::${className}`,
+      revision_no: 1,
+      parent_package_id: null,
+      status: 'final',
+      term, grade, class_name: className, advisor,
+      template_version: workspace.value.expected_template_version,
+      generated_at: new Date().toISOString(),
+      generator_version: 'web-audit-local-v1',
+      table2: { path: table2Name, size: table2.size, sha256: await sha256Blob(table2), sort_by: summarySort.value },
+      students: manifestStudents,
+    }
+    entries.push({
+      name: `${rootName}/班级提交.zc.json`,
+      input: new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json;charset=utf-8' }),
+    })
+    const archive = downloadZip(entries)
+    downloadBlob(new Blob([await archive.arrayBuffer()], { type: 'application/zip' }), `${rootName}.zip`)
+    message.value = `已导出 ${candidates.length} 名学生的标准辅导员审核包。`
+  } catch (problem) {
+    message.value = problem instanceof Error ? problem.message : '辅导员审核包生成失败。'
+  } finally {
+    busy.value = false
+  }
+}
+
 function onTemporaryInput(event: Event) {
   temporaryFiles.value = Array.from((event.target as HTMLInputElement).files || []).filter((file) => file.name.toLowerCase().endsWith('.zip'))
 }
@@ -641,7 +751,7 @@ provide(leaderAuditContextKey, {
   openConflicts, inclusionRows, decisionLabel, identityValue, updateIdentity, matchCandidateValue,
   updateMatchCandidate, previousRecordTitle, refreshWorkspace, selectStudent, resolveProof, decide, decideMany,
   resolveMatch, dismissConflict, applyConflictIdentity, cleanupTransactions, restoreSelected,
-  replaceStudent, removeStudent, mergeApprovedTable2, exportInclusionReport, exportFeedback, exportAuditJson,
+  replaceStudent, removeStudent, mergeApprovedTable2, exportCounselorPackage, exportInclusionReport, exportFeedback, exportAuditJson,
 })
 </script>
 
